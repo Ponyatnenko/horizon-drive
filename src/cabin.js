@@ -67,15 +67,32 @@ export class Cabin {
       uniform sampler2D rearView;varying vec3 p;
       void main(){
         float x=p.x-.33;
-        vec2 uv=vec2(.5+x*.45,clamp(-p.z*.51-.15,.05,.97));
+        float edge=abs(x);
+        float rib=abs(edge-.57-.071*p.z);
+        vec2 uv=vec2(.5+x*.45,clamp(-p.z*.37+.16-.19*edge*edge+.055*exp(-rib*40.),.05,.97));
         vec3 refl=texture2D(rearView,uv).rgb;
-        vec3 c=ambient*.115+mix(mist,refl,.74)*(.48-.25*(p.z+2.));
+        vec3 c=ambient*.07+mix(mist,refl,.83)*(.44-.21*(p.z+2.));
         c+=sunlight*pow(max(0.,1.-abs(x-sun.x)*1.6),9.)*.14;
-        c+=.11*ambient*exp(-abs(abs(x)-.54-.09*p.z)*85.);
+        c+=.26*ambient*exp(-rib*123.);
+        c*=1.-.7*smoothstep(.70,.96,edge);
+        c+=ambient*.22*exp(-abs(edge-.714-.018*p.z)*150.);
+        c*=1.-.77*exp(-abs(edge-.729-.018*p.z)*180.);
         gl_FragColor=vec4(c,1.);
       }`,
     })
-    box(0.33, 0.79, -1.62, 2.01, 0.073, 1.63, bonnet, 0.035).rotation.x = -0.056
+    // A crowned steel hood with rolled fenders, tapered nose and two pressed ribs.
+    const hood = new T.PlaneGeometry(2, 1, 84, 32).rotateX(-Math.PI / 2)
+    const grid = hood.attributes.position
+    for (let i = 0; i < grid.count; i++) {
+      const t = grid.getZ(i) + 0.5
+      const side = grid.getX(i)
+      const x = side * (0.83 + 0.14 * t)
+      const z = -2.435 + 1.63 * t + 0.25 * side ** 6 * (1 - t)
+      const crown = 0.782 + t * 0.092 - 0.049 * side ** 2 - 0.107 * side ** 10
+      const crease = 0.014 * Math.exp(-Math.abs(Math.abs(x) - 0.57 - 0.071 * z) * 38)
+      grid.setXYZ(i, x, crown + crease, z)
+    }
+    add(hood, bonnet, 0.33, 0, 0)
     star(0.33, 0.831, -2.36, 0.033, chrome)
     box(0.33, 0.796, -2.36, 0.042, 0.022, 0.04, chrome)
     rod([-0.57, 0.928, -1.052], [0.29, 0.925, -1.045], 0.008, black)
@@ -113,8 +130,8 @@ export class Cabin {
       add(new T.PlaneGeometry(0.021, 0.022), m, 0.311 + i * 0.042, 0.793, -0.531)
     }
     const dx = -0.073
-    box(dx, 0.935, -0.669, 0.449, 0.237, 0.242, leather, 0.068)
-    box(dx, 0.94, -0.554, 0.412, 0.192, 0.042, black, 0.021)
+    box(dx, 0.935, -0.669, 0.456, 0.247, 0.242, leather, 0.093)
+    box(dx, 0.94, -0.577, 0.412, 0.192, 0.088, black, 0.044)
     this.needles = []
     for (const [type, shift, r] of [
       [0, 0, 0.068],
@@ -150,8 +167,20 @@ export class Cabin {
       box(side * 0.122, -0.004, 0, 0.113, 0.048, 0.03, leather, 0.013, wheel).rotation.z = 0.18 * side
       box(side * 0.079, -0.102, 0, 0.042, 0.126, 0.032, leather, 0.012, wheel).rotation.z = side * 0.51
     }
-    box(0, -0.015, 0.009, 0.213, 0.126, 0.052, leather, 0.025, wheel)
-    box(0, -0.011, 0.029, 0.193, 0.111, 0.022, rubber, 0.01, wheel)
+    // A domed trapezoid rather than flat blocks for the padded horn switch.
+    const pad = (material, scale, depth) => {
+      const geo = new RoundedBoxGeometry(0.202, 0.122, 0.078, 6, 0.036)
+      const pos = geo.attributes.position
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i),
+          y = pos.getY(i)
+        pos.setXYZ(i, x * (1 + 1.83 * y), y - 0.009 * (x / 0.1) ** 2, pos.getZ(i) - 0.012 * (x / 0.1) ** 2)
+      }
+      geo.computeVertexNormals()
+      add(geo, material, 0, -0.013, depth, wheel).scale.set(scale, scale, 0.65)
+    }
+    pad(leather, 1.08, 0.009)
+    pad(rubber, 0.99, 0.015)
     star(0, 0.001, 0.041, 0.023, chrome, wheel)
     // A tinted windshield with faint dust and reflected vent slats.
     const glass = new T.ShaderMaterial({
@@ -197,11 +226,18 @@ export class Cabin {
       parent.rotation.y = ang
       box(0, 0, 0, w + 0.022, h + 0.023, 0.042, rubber, 0.016, parent)
       const map = this.target.texture
-      const geo = new T.PlaneGeometry(w, h)
-      const uv = geo.attributes.uv
+      // Stretch a triangle fan over the rounded glass. Keep the UVs planar.
+      const geo = new T.CircleGeometry(1, 64, Math.PI / 64)
+      const { position, uv } = geo.attributes
+      const radius = h * 0.16
       for (let i = 0; i < uv.count; i++) {
-        const s = uv.getX(i)
-        uv.setX(i, ang === 0 ? 1 - s : (ang > 0 ? 1 : 0.52) - 0.52 * s)
+        const dx = position.getX(i)
+        const dy = position.getY(i)
+        const x = Math.sign(dx) * (w / 2 - radius) + radius * dx
+        const y = Math.sign(dy) * (h / 2 - radius) + radius * dy
+        position.setXY(i, x, y)
+        const s = x / w + 0.5
+        uv.setXY(i, ang === 0 ? 1 - s : (ang > 0 ? 1 : 0.52) - 0.52 * s, y / h + 0.5)
       }
       const m = basic(0xb9c9d6, map)
       m.onBeforeCompile = (shader) => {

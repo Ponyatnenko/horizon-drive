@@ -5,7 +5,7 @@ const color = (hex) => new T.Vector3(...hex.match(/../g).map((c) => parseInt(c, 
 // Values in display space for the custom terrain and atmospheric shaders.
 const palettes = [
   ['4183b6 bdd4df e0eefa fff6dc', '162844 78879d 446492 feac79', '060d22 253455 16243e 9bbaff'],
-  ['4a3733 e09b69 b58175 ffc078', '291d23 c85d38 81433b ff6829', '0c0a16 602025 331a25 ff4921'],
+  ['4a3733 e09b69 b58175 ffc078', '22191f 9c4931 815153 ff843e', '0c0a16 602025 331a25 ff4921'],
   ['4388bd e9dcc1 fff1cf fff6c5', '596e88 fcd19a e0ae76 ffaa52', '080e20 353752 222943 afc9ff'],
   ['1888ca bbe7f3 fffaf0 ffffc5', '475a9b ffac91 e49b79 ff9d5a', '070d26 433e60 21233e b1cafa'],
 ]
@@ -53,7 +53,7 @@ export function setLight(u, road, time) {
   u.mist.value = b
   u.ambient.value = c
   u.sunlight.value = d
-  u.density.value = [0.01, 0.023, 0.0075, 0.0052][id] * [0.78, 1, 1.21][time]
+  u.density.value = [0.0085, 0.016, 0.0056, 0.004][id] * [0.78, 1, 1.21][time]
   u.region.value = id
   u.tod.value = time
   u.halfWidth.value = road.width
@@ -90,34 +90,38 @@ export const common = /*glsl*/ `
       float x=p.x-(20.*cos((p.z+z)*.019)+6.5*cos((p.z+z)*.036)-32.*sin((p.z+z)*.008)-2.4*sin((p.z+z)*.053));
       glow+=vec3(.43,.23,.095)*exp(-.026*(z*z+(x-4.)*(x-4.)));
     }
-    if(region==1.)glow+=vec3(.76,.19,.02)*smoothstep(.22,.88,n(p.xz*.08+clockT*.028));
+    if(region==1.)glow+=vec3(.49,.12,.021)*smoothstep(.27,.85,n(p.xz*.09+clockT*.026));
     return glow;
   }
   vec3 haze(vec3 c,vec3 p){
     vec3 dp=p-cameraPosition;
     float d=length(dp);
     vec3 dir=dp/d;
-    float f=d*density;
+    float f=max(0.,d-7.)*density;
     vec3 fog=air(dir);
     if(region==1.){
-      float smoke=fb(p.xy*.055+p.z*.038+vec2(-.18,-.34)*clockT);
-      fog*=.59+.87*smoke;
+      float smoke=fb(p.xy*.055+p.z*.038+vec2(-.055,-.09)*clockT);
+      fog*=.49+.77*smoke;
+      fog*=1.-.48*smoothstep(.015,.18,dir.y);
+      fog=mix(fog,mist*.58,smoothstep(58.,135.,d));
       f*=.58+smoke;
     }
-    return mix(c,fog,1.-exp(-f*(.57+f*.42)));
+    float veil=1.-exp(-f*(.26+f*.55));
+    return mix(c,fog,max(veil,smoothstep(155.,255.,d)));
   }
 `
-export function sky(u) {
+export function sky(u, landscape) {
   const sky = new T.Mesh(
     new T.SphereGeometry(440, 32, 20),
     new T.ShaderMaterial({
-      uniforms: u,
+      uniforms: { ...u, horizon: { value: new T.TextureLoader().load(landscape) } },
       side: T.BackSide,
       depthWrite: false,
       vertexShader: `varying vec3 world;void main(){world=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}`,
       fragmentShader:
         common +
         /*glsl*/ `
+    uniform sampler2D horizon;
     varying vec3 world;
     void main(){
       vec3 d=normalize(world);
@@ -128,8 +132,19 @@ export function sky(u) {
       float cloud=fb(uv+vec2(clockT*.014,0.))+.11*fb(uv*6.);
       vec3 tint=mix(mist,zenith,.52)+sunlight*.19;
       if(region==1.){
-        cloud=fb(d.xy*6.+d.z*3.+vec2(-.044,-.1)*clockT+cloud*1.6);
-        c=mix(air(d)*1.45,zenith*.46,smoothstep(.18,.73,cloud+y*.35));
+        // The upper part of the Canadian landscape supplies only the distant ridge.
+        // Its azimuth stays fixed as the driver turns. Foreground trees move independently.
+        float az=atan(d.x,-d.z);
+        vec2 ridgeUV=vec2(.75+.246*sin(az),.714+clamp(d.y,-.014,.44)*.643);
+        vec3 ridge=texture2D(horizon,ridgeUV).rgb;
+        float vapor=fb(d.xy*8.+d.z*3.+vec2(-.026,-.045)*clockT+cloud*1.5);
+        vec3 smoke=mix(mist,zenith,smoothstep(.18,.78,vapor+y*.56));
+        vec3 grade=tod==0.?vec3(1.,.96,.89):tod==1.?vec3(1.,.88,.8):vec3(.67,.46,.39);
+        ridge=ridge*grade+(tod==0.?vec3(.12,.115,.095):vec3(.0));
+        c=mix(ridge,smoke,.12+.29*smoothstep(.49,.8,vapor)+.58*smoothstep(.31,.44,y));
+        c=mix(c,mist*.58,1.-smoothstep(.01,.185,d.y));
+        gl_FragColor=vec4(c,1.);
+        return;
       }else{
         c=mix(c,tint,smoothstep(.42,.77,cloud)*smoothstep(.0,.24,y));
         if(tod==2.)c+=smoothstep(.998,1.,hash(floor(d.xy*620.)))*smoothstep(.0,.4,y)*.75;
@@ -139,11 +154,12 @@ export function sky(u) {
       float a=atan(d.x,-d.z);
       for(int i=0;i<3;i++){
         float k=float(i);
-        float h=fb(vec2(a*6.,8.+3.*k))*.29+fb(vec2(a*48.,k*2.))*.035-.08-.038*k;
+        float h=fb(vec2(a*4.,8.+3.*k))*.21+fb(vec2(a*35.,k*2.))*.018-.056-.028*k;
+        h+=.006*n(vec2(320.*a,21.+k));
         if(region==3.)h*=smoothstep(-1.3,-.05,d.x);
         if(region==2.)h*=.43;
-        if(region==1.)h*=.33;
-        vec3 hills=mix(air(d),zenith,.18+k*.14)+sunlight*.15*halo(d);
+
+        vec3 hills=mix(air(d),zenith*.62,.25+k*.15)+sunlight*.11*halo(d);
         c=mix(c,hills,1.-smoothstep(h-.002,h+.002,d.y));
       }
       if(region==3. && d.y<.09){

@@ -79,6 +79,16 @@ export function groundMaterial(u) {
       float glare=pow(max(0.,dot(reflect(viewDir,norm),sun)),22.);
       c+=sunlight*glare*sh*(grain*.06+.05+tracks*.12)*(tod==2.?.14:1.);
       if(region==0.)c+=max(0.,grain-.9)*light;
+      if(region==1.){
+        // Narrow broken reflections on wet asphalt, dark ash beside the pavement.
+        float water=smoothstep(.23,.71,streak*.32+dirt*.34+rough*.19+grain*.15);
+        float glint=pow(max(0.,dot(viewDir,normalize(vec3(-.25,.0,-1.)))),15.);
+        vec3 ember=vec3(1.,.29,.063);
+        float binder=smoothstep(-.32,.16,edge+.28*(rough-.5));
+        c*=mix(.67,.54,binder);
+        c+=ember*(.045+.37*glint)*water*(1.-binder)*(.24+.76*sh);
+        c+=ember*binder*smoothstep(.78,.97,grain)*smoothstep(.54,.75,dirt);
+      }
       gl_FragColor=vec4(haze(c,p),1.);
     }`,
   })

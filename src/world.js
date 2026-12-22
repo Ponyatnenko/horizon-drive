@@ -1,3 +1,4 @@
+import { artwork } from './art.js'
 import { scenery, burned, coastal, village } from './places.js'
 import * as T from 'three'
 import { random } from './road.js'
@@ -10,7 +11,7 @@ export class World {
   constructor(u) {
     this.u = u
     this.scene = new T.Scene()
-    this.scene.add(sky(u))
+    this.scene.add(sky(u, artwork('routes')))
     this.types = { ...objects(u), ...scenery(u) }
     this.surface = groundMaterial(u)
     this.parts = new Map()
@@ -46,7 +47,7 @@ export class World {
     for (const side of [-1, 1]) {
       if (r.id === 1) burned(start, r, b, rand, side)
       if (r.id === 2) village(start, r, b, rand, side, shadows)
-      const total = [35, 45, 15, 7][r.id]
+      const total = [35, 32, 15, 7][r.id]
       for (let j = 0; j < total; j++) {
         const s = start + rand() * span
         let d = 1.86 + rand() ** 1.32 * 32
@@ -58,9 +59,17 @@ export class World {
         if (r.id === 0) d += 1.38
         const x = r.x(s) + side * (r.width + d)
         const h = [9, 8, 7, 10][r.id] + rand() * [16, 13, 10, 9][r.id]
-        const w = h * [0.39, 0.26, 0.49, 0.35][r.id] * (0.74 + rand() * 0.45)
+        const pine = r.id === 1 && j % 3 === 1
+        const w = h * [0.39, pine ? 0.34 : 0.19, 0.49, 0.35][r.id] * (0.74 + rand() * 0.45)
         const y = r.y(s, x) - 0.22
         const shade = 0.64 + rand() * 0.36
+        if (r.id === 1 && d < 10 && !pine) {
+          const tree = j % 2 ? b.snag : b.broken
+          const tall = j % 5 === 0 ? h * 0.46 : h
+          tree.add(x, y, -s, h, tall, h, 0x221b36, rand() * 6.28, 0, (shade - 0.81) * 0.44)
+          shadows.push([x, s, tall, 0.8])
+          continue
+        }
         b.tree.add(
           x,
           y + h / 2,
@@ -68,7 +77,7 @@ export class World {
           w,
           h,
           1,
-          new T.Color(shade, shade * (r.id === 2 ? 0.55 + rand() * 0.45 : 1), shade),
+          new T.Color(shade, shade * (r.id === 2 ? 0.55 + rand() * 0.45 : 1), pine ? 0.05 : shade),
           rand() > 0.5 ? 0 : Math.PI,
         )
         shadows.push([x, s, h, w])
@@ -76,7 +85,7 @@ export class World {
       for (let j = 0; j < (r.id === 2 ? 0 : r.id === 3 ? 15 : 36); j++) {
         const s = start + rand() * span
         const x = r.x(s) + side * (r.width + 1.23 + rand() ** 2 * 9)
-        const k = 0.3 + rand() ** 2 * (r.id === 3 ? 1.6 : 2.6)
+        const k = 0.3 + rand() ** 2 * (r.id === 3 ? 1.6 : r.id === 1 ? 1.35 : 2.6)
         b.rock.add(
           x,
           r.y(s, x) - 0.21,
@@ -88,14 +97,20 @@ export class World {
           rand() * 3,
         )
       }
-      if (r.id >= 2) {
+      if (r.id >= 1) {
         const rng = random((i * 33 + side) * 735859),
           autumn = r.id === 2
-        for (let j = 0; j < (autumn ? 114 : side > 0 ? 34 : 5); j++) {
+        for (let j = 0; j < (autumn ? 114 : r.id === 1 ? 62 : side > 0 ? 34 : 5); j++) {
           const s = start + rng() * span
-          const d = autumn ? rng() ** 2 * 5 + 0.42 : side > 0 ? rng() ** 2 * 16 + 1.4 : 1.55
+          const d = autumn
+            ? rng() ** 2 * 5 + 0.42
+            : r.id === 1
+              ? 0.91 + rng() * 6
+              : side > 0
+                ? rng() ** 2 * 16 + 1.4
+                : 1.55
           const x = r.x(s) + side * (r.width + d)
-          const h = autumn ? 0.29 + rng() * 0.49 : 0.84 + rng() * 1.85
+          const h = autumn ? 0.29 + rng() * 0.49 : r.id === 1 ? 0.4 + rng() * 0.98 : 0.84 + rng() * 1.85
           const y = r.y(s, x) + h * (autumn ? 0.27 : 0.115)
           b.foliage.add(
             x,

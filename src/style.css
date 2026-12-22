@@ -101,7 +101,7 @@ header,
 .brand {
   font-size: clamp(16px, 1.42vw, 25px);
   font-weight: 850;
-  letter-spacing: 0.19em;
+  letter-spacing: 0.025em;
   gap: 0.67em;
 }
 .brand img {
@@ -502,7 +502,7 @@ input {
   .brand {
     font-size: 14px;
     gap: 6px;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.01em;
   }
   .brand img {
     width: 2.1em;

@@ -34,7 +34,7 @@ export function createUI(actions) {
     <main id="menu">
       <div id="cover"></div><div class="veil"></div>
       <header>
-        <div class="brand"><img src="${mark}" alt="">ГОРИЗОНТ</div>
+        <div class="brand"><img src="${mark}" alt="">Ponyatnenko</div>
         <nav>${btn('help', 'keyboard', 'Управление', true)}${btn('audio', 'audio', 'Звук')}${btn('settings', 'settings', 'Настройки')}${btn('full', 'expand', 'На весь экран')}</nav>
       </header>
       <section id="main">

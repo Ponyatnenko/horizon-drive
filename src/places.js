@@ -13,25 +13,32 @@ export function scenery(u) {
     blending: T.AdditiveBlending,
     vertexShader: `
     varying vec3 p;varying vec2 coord;
-    void main(){p=(instanceMatrix*vec4(position,1.)).xyz;coord=uv;
-      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    void main(){
+      vec3 center=instanceMatrix[3].xyz;
+      vec2 toEye=cameraPosition.xz-center.xz;
+      vec3 side=normalize(vec3(toEye.y,0.,-toEye.x));
+      p=center+side*position.x*instanceMatrix[0].x+vec3(0.,position.y*instanceMatrix[1].y,0.);
+      coord=uv;
+      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+    }`,
     fragmentShader:
       common +
       /*glsl*/ `
     varying vec3 p;varying vec2 coord;
     void main(){
       float t=clockT;
-      vec2 q=vec2(p.x*.61+p.z,p.y);
-      float billow=fb(q*.43-vec2(.36,t*.87));
-      vec2 adv=vec2(q.x-.28*q.y+billow*2.,p.y*.65-t*1.6);
-      float plasma=fb(adv*1.7)+.33*fb(adv*4.+billow*2.);
       float h=coord.y;
-      float shape=1.-smoothstep(.2,.52,abs(coord.x-.5));
-      float flame=max(0.,plasma+billow*.54-h*1.4-.35)*shape;
-      float haze=shape*(1.-h)*(.32+billow*.7);
-      float hot=smoothstep(.15,.55,flame);
-      vec3 c=vec3(1.,.142,.012)*haze+vec3(1.,.4,.05)*hot+vec3(1.,.93,.35)*smoothstep(.42,.78,flame);
-      gl_FragColor=vec4(c,.86*exp(-distance(cameraPosition,p)*.018));
+      float lateral=coord.x*9.+p.z*.11;
+      vec2 adv=vec2(lateral-h*.86,p.y*.82-t*1.76);
+      float plume=fb(adv*.73);
+      adv.x+=1.3*(plume-.5)+h*1.35;
+      float fuel=.6*fb(adv*vec2(2.6,.89))+.26*fb(adv*5.1)+.14*plume;
+      float mask=(1.-smoothstep(.16,.5,abs(coord.x-.5)))*smoothstep(.0,.13,h+(plume-.5)*.11);
+      float heat=smoothstep(.16,.74,fuel+.19-h*.75)*mask;
+      vec3 c=vec3(1.13,.16,.012)*smoothstep(.05,.52,heat)
+        +vec3(.6,.56,.11)*smoothstep(.47,.89,heat)+vec3(.1,.28,.46)*smoothstep(.86,1.,heat);
+      c+=vec3(.36,.044,.006)*plume*mask*(1.-h);
+      gl_FragColor=vec4(c,exp(-distance(cameraPosition,p)*.021));
     }`,
   })
   const hut = new T.ShaderMaterial({
@@ -69,13 +76,13 @@ export function scenery(u) {
 }
 
 export function burned(s, r, b, rand, side) {
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 11; i++) {
     const station = s + rand() * 48
     const x = r.x(station) + side * (8 + rand() * 18)
-    const h = 4 + rand() ** 2 * 14,
+    const h = 2.8 + rand() ** 2 * 8.5,
       y = r.y(station, x)
-    b.fire.add(x, y + h * 0.39, -station, 9 + rand() * 12, h, 1, 0xffffff, side * 0.95)
-    b.glow.add(x, y + h * 0.36, -station, 24, 17, 1, 0xff3f08)
+    b.fire.add(x, y + h * 0.39, -station, 5 + rand() * 9, h, 1, 0xffffff)
+    b.glow.add(x, y + h * 0.36, -station, 16, 11, 1, 0xb22703)
   }
 }
 function fence(x, y, z, side, b, rand) {
