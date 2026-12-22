@@ -1,0 +1,254 @@
+import { artwork, mark } from './art.js'
+import { icon as svg } from './icons.js'
+import './style.css'
+
+const data = [
+  ['Зимний лес', 'Карелия, Россия', 'Снег', 'snow', [-12, -18, -24]],
+  ['Леса Канады', 'Британская Колумбия, Канада', 'Асфальт', 'fire', [38, 34, 27]],
+  ['Русская осень', 'Тверская область, Россия', 'Грунт', 'leaf', [14, 9, 5]],
+  ['Калифорния', 'Малибу, США', 'Асфальт', 'sun', [29, 24, 17]],
+]
+const times = ['День', 'Вечер', 'Ночь']
+const help = [
+  ['Газ', 'W', '↑'],
+  ['Тормоз и задний ход', 'S', '↓'],
+  ['Руль', 'A D', '← →'],
+  ['Ручник', 'Space'],
+  ['Фары', 'L'],
+  ['Сменить освещение', 'T'],
+  ['Начать заново', 'R'],
+  ['Скрыть интерфейс', 'H'],
+  ['Осмотреться', 'Потянуть мышью'],
+  ['Звук', 'M'],
+  ['Полный экран', 'F'],
+  ['Пауза и выбор маршрута', 'Esc'],
+]
+const $ = (id) => document.getElementById(id)
+const btn = (id, icon, label, show = false) =>
+  `<button id="${id}" title="${label}" aria-label="${label}" class="tool">${svg(icon)}${show ? '<span>' + label + '</span>' : ''}</button>`
+const choice = (value, label) => `<button data-index="${value}">${label}</button>`
+export function createUI(actions) {
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `
+    <main id="menu">
+      <div id="cover"></div><div class="veil"></div>
+      <header>
+        <div class="brand"><img src="${mark}" alt="">ГОРИЗОНТ</div>
+        <nav>${btn('help', 'keyboard', 'Управление', true)}${btn('audio', 'audio', 'Звук')}${btn('settings', 'settings', 'Настройки')}${btn('full', 'expand', 'На весь экран')}</nav>
+      </header>
+      <section id="main">
+        <div class="place">${svg('pin')}<span id="place"></span></div>
+        <h1 id="route"></h1>
+        <div class="meta"><span id="temp"></span><i></i>${svg('road')}<span id="surface"></span></div>
+        <div id="times" role="group" aria-label="Время суток">${times.map((label, i) => choice(i, svg(['sun', 'sunset', 'moon'][i]) + label)).join('')}</div>
+        <div class="startrow"><button id="start"><span></span>${svg('right')}</button>${btn('reset', 'refresh', 'Начать заново')}</div>
+      </section>
+      <section id="routes" aria-label="Выбор маршрута">
+        ${data.map(([name], i) => choice(i, `<div class="pic" style="background-position:${(i % 2) * 100}% ${Math.floor(i / 2) * 100}%"></div><span>${name}</span><b>${svg('tick')}</b>`)).join('')}
+      </section>
+    </main>
+    <div id="hud" hidden>
+      <div id="driveTools">${btn('pause', 'pause', 'Пауза')}${btn('lamp', 'lights', 'Фары')}</div>
+      <div id="speed"><small id="gear"></small><strong id="kmh">0</strong><span>км/ч</span></div>
+      <div id="touch">
+        <div><button data-code="KeyA" aria-label="Влево">${svg('left')}</button><button data-code="KeyD" aria-label="Вправо">${svg('next')}</button></div>
+        <div><button data-code="Space">Ручник</button><button data-code="KeyS">Тормоз</button><button data-code="KeyW">Газ</button></div>
+      </div>
+    </div>
+    <div id="notice" role="status"></div>
+    <dialog id="modal">
+      <div class="heading"><h2 id="modalTitle"></h2>${btn('close', 'close', 'Закрыть')}</div>
+      <section id="controls">
+        ${help.map(([label, ...keys]) => '<div>' + label + '<span>' + keys.map((k) => '<kbd>' + k + '</kbd>').join(' / ') + '</span></div>').join('')}
+        <p>Для заноса на входе в поворот коротко нажмите ручник. Отпустите его и поворачивайте руль в сторону заноса.</p>
+      </section>
+      <section id="options">
+        <h3>Качество графики</h3>
+        <div id="graphics">${['Низкое', 'Среднее', 'Высокое'].map((s, i) => choice(i, s)).join('')}</div>
+        <p>Влияет на разрешение, дальность прорисовки и частоту обновления зеркал.</p>
+        <label for="volume">Громкость</label>
+        <input id="volume" type="range" min="0" max="100">
+        <label for="shake">Движение камеры</label>
+        <input id="shake" type="range" min="0" max="100">
+      </section>
+    </dialog>
+  `,
+  )
+  const ui = {
+    route: 0,
+    time: 1,
+    quality: 1,
+    volume: 65,
+    shake: 80,
+    muted: false,
+    playing: false,
+    current: -1,
+  }
+  try {
+    Object.assign(ui, JSON.parse(localStorage.getItem('horizon.options') || '{}'))
+  } catch {}
+  const save = () => {
+    const { quality, volume, shake, muted } = ui
+    try {
+      localStorage.setItem('horizon.options', JSON.stringify({ quality, volume, shake, muted }))
+    } catch {}
+    actions.settings(ui)
+  }
+  const pick = (id, i) => {
+    for (const [index, b] of [...$(id).children].entries())
+      b.setAttribute('aria-pressed', String(index === i))
+  }
+  const draw = () => {
+    const [name, place, surface, icon, temp] = data[ui.route]
+    $('route').textContent = name
+    $('place').textContent = place
+    $('surface').textContent = surface
+    const n = temp[ui.time]
+    $('temp').innerHTML =
+      svg(ui.route === 3 && ui.time === 2 ? 'moon' : icon) + (n < 0 ? '−' : '+') + Math.abs(n) + ' °C'
+    $('cover').style.backgroundImage = 'url(' + artwork(ui.route) + ')'
+    $('cover').className = ['day', '', 'night'][ui.time]
+    pick('routes', ui.route)
+    pick('times', ui.time)
+    pick('graphics', ui.quality)
+    const resume = ui.current === ui.route
+    $('start').firstChild.textContent = resume ? 'Продолжить' : 'Начать поездку'
+    $('reset').hidden = !resume
+    $('audio').innerHTML = svg(ui.muted || !ui.volume ? 'muted' : 'audio')
+  }
+  function dialog(help) {
+    $('modalTitle').textContent = help ? 'Управление' : 'Настройки'
+    $('controls').hidden = !help
+    $('options').hidden = help
+    $('modal').showModal()
+  }
+  $('modal').onclick = (e) => {
+    if (e.target === $('modal')) $('modal').close()
+  }
+  $('close').onclick = () => $('modal').close()
+  $('help').onclick = () => dialog(true)
+  $('settings').onclick = () => dialog(false)
+  for (const id of ['volume', 'shake']) {
+    $(id).value = ui[id]
+    $(id).oninput = (e) => {
+      ui[id] = Number(e.target.value)
+      if (id === 'volume') ui.muted = false
+      save()
+      draw()
+    }
+  }
+  for (const [id, key] of [
+    ['routes', 'route'],
+    ['times', 'time'],
+    ['graphics', 'quality'],
+  ]) {
+    for (const b of $(id).children)
+      b.onclick = () => {
+        ui[key] = Number(b.dataset.index)
+        draw()
+        if (id === 'graphics') save()
+      }
+  }
+  const mute = () => {
+    ui.muted = !ui.muted
+    if (!ui.volume) {
+      ui.muted = false
+      ui.volume = 65
+      $('volume').value = 65
+    }
+    if (ui.playing) actions.volume(ui.muted ? 0 : ui.volume / 100)
+    save()
+    draw()
+    if (ui.playing) notice(ui.muted ? 'Звук выключен' : 'Звук включён')
+  }
+  let timeout
+  function notice(msg) {
+    $('notice').textContent = msg
+    clearTimeout(timeout)
+    timeout = setTimeout(() => ($('notice').textContent = ''), 1650)
+  }
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    } catch {
+      notice('Полноэкранный режим недоступен в этом браузере')
+    }
+  }
+  document.addEventListener('fullscreenchange', () => {
+    $('full').innerHTML = svg(document.fullscreenElement ? 'collapse' : 'expand')
+  })
+  $('full').onclick = fullscreen
+  $('audio').onclick = mute
+  function play(reset = false) {
+    actions.play(ui, reset || ui.current !== ui.route)
+    ui.playing = true
+    ui.current = ui.route
+    $('menu').hidden = true
+    $('hud').hidden = false
+    document.activeElement?.blur()
+  }
+  function pause() {
+    if (!ui.playing) return
+    ui.playing = false
+    actions.pause()
+    draw()
+    $('menu').hidden = false
+    $('hud').hidden = true
+  }
+  $('pause').onclick = pause
+  $('lamp').onclick = actions.lights
+  $('start').onclick = () => play()
+  $('reset').onclick = () => play(true)
+  for (const b of document.querySelectorAll('[data-code]')) {
+    b.onpointerdown = (e) => {
+      b.setPointerCapture(e.pointerId)
+      actions.key(b.dataset.code, true)
+      b.classList.add('held')
+    }
+    b.onlostpointercapture = () => {
+      actions.key(b.dataset.code, false)
+      b.classList.remove('held')
+    }
+  }
+  addEventListener('keydown', (e) => {
+    if ($('modal').open || e.metaKey || e.altKey || e.ctrlKey) return
+    if (e.repeat) return
+    if (e.code === 'KeyF') fullscreen()
+    else if (e.code === 'KeyM') mute()
+    else if (ui.playing) {
+      if (e.code === 'Escape') pause()
+      else if (e.code === 'KeyR') {
+        actions.restart()
+        notice('С начала маршрута')
+      } else if (e.code === 'KeyH') $('hud').hidden = !$('hud').hidden
+      else if (e.code === 'KeyL') actions.lights()
+      else if (e.code === 'KeyT') {
+        ui.time = (ui.time + 1) % 3
+        actions.time(ui.time)
+        notice(times[ui.time])
+      } else actions.key(e.code, true)
+      e.preventDefault()
+    } else if (e.code === 'Enter' && document.activeElement === document.body) play()
+    else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+      ui.route = (ui.route + (e.code === 'ArrowRight' ? 1 : 3)) % 4
+      draw()
+    }
+  })
+  addEventListener('keyup', (e) => actions.key(e.code, false))
+  addEventListener('blur', pause)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pause()
+  })
+  draw()
+  save()
+  ui.update = (car, lights) => {
+    const speed = String(Math.round(car.speed * 3.6)),
+      gear = car.reverse ? 'R' : 'D' + car.gear
+    if ($('kmh').textContent !== speed) $('kmh').textContent = speed
+    if ($('gear').textContent !== gear) $('gear').textContent = gear
+    $('lamp').classList.toggle('on', !!lights)
+  }
+  return ui
+}

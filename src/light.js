@@ -1,0 +1,176 @@
+import * as T from 'three'
+import { random } from './road.js'
+const color = (hex) => new T.Vector3(...hex.match(/../g).map((c) => parseInt(c, 16) / 255))
+
+// Values in display space for the custom terrain and atmospheric shaders.
+const palettes = [
+  ['4183b6 bdd4df e0eefa fff6dc', '162844 78879d 446492 feac79', '060d22 253455 16243e 9bbaff'],
+  ['4a3733 e09b69 b58175 ffc078', '291d23 c85d38 81433b ff6829', '0c0a16 602025 331a25 ff4921'],
+  ['4388bd e9dcc1 fff1cf fff6c5', '596e88 fcd19a e0ae76 ffaa52', '080e20 353752 222943 afc9ff'],
+  ['1888ca bbe7f3 fffaf0 ffffc5', '475a9b ffac91 e49b79 ff9d5a', '070d26 433e60 21233e b1cafa'],
+]
+export function light() {
+  const rand = random(5482)
+  const noise = new T.DataTexture(
+    Uint8Array.from({ length: 256 * 256 }, () => rand() * 255),
+    256,
+    256,
+    T.RedFormat,
+  )
+  noise.wrapS = noise.wrapT = T.RepeatWrapping
+  noise.generateMipmaps = true
+  noise.magFilter = T.LinearFilter
+  noise.minFilter = T.LinearMipMapLinearFilter
+  noise.needsUpdate = true
+  const uniforms = {}
+  for (const [key, value] of Object.entries({
+    noiseTex: noise,
+    sun: new T.Vector3(),
+    eye: new T.Vector3(),
+    facing: new T.Vector2(),
+    zenith: null,
+    mist: null,
+    ambient: null,
+    sunlight: null,
+    region: 0,
+    tod: 1,
+    density: 0,
+    clockT: 0,
+    beams: 1,
+    halfWidth: 4,
+    shadowTex: null,
+    shadowAt: new T.Vector2(),
+  }))
+    uniforms[key] = { value }
+  return uniforms
+}
+export function setLight(u, road, time) {
+  const id = road.id
+  const [a, b, c, d] = palettes[id][time].split(' ').map(color)
+  const sx = [0.77, [-0.04, -0.48, -0.37, -0.63][id], -0.31][time]
+  u.sun.value.set(sx, [0.69, 0.105, 0.32][time], -1).normalize()
+  u.zenith.value = a
+  u.mist.value = b
+  u.ambient.value = c
+  u.sunlight.value = d
+  u.density.value = [0.01, 0.023, 0.0075, 0.0052][id] * [0.78, 1, 1.21][time]
+  u.region.value = id
+  u.tod.value = time
+  u.halfWidth.value = road.width
+}
+export const common = /*glsl*/ `
+  uniform vec3 zenith,mist,ambient,sunlight,sun,eye;
+  uniform vec2 facing,shadowAt;
+  uniform sampler2D noiseTex,shadowTex;
+  uniform float region,tod,density,clockT,beams,halfWidth;
+  float sat(float x){return clamp(x,0.,1.);}
+  float n(vec2 p){return texture2D(noiseTex,(p+.5)/256.).r;}
+  float fb(vec2 p){return .48*n(p)+.275*n(2.07*p)+.15*n(4.21*p)+.095*n(8.7*p);}
+  float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.545);}
+  float halo(vec3 d){return pow(max(0.,dot(d,sun)),10.);}
+  vec3 air(vec3 d){
+    return mist+sunlight*halo(d)*(tod==1.?.32:.13);
+  }
+  float shadow(vec3 p){
+    vec2 uv=(vec2(p.x,-p.z)-shadowAt)/160.+.5;
+    return mix(1.,texture2D(shadowTex,vec2(uv.x,1.-uv.y)).r,
+      1.-smoothstep(.42,.5,max(abs(uv.x-.5),abs(uv.y-.5))));
+  }
+  vec3 illuminate(vec3 p){
+    vec3 dp=p-eye;
+    float along=dot(dp.xz,facing);
+    float side=abs(dot(dp.xz,vec2(facing.y,-facing.x)));
+    float spread=side/(1.1+max(along,0.)*.39);
+    float dist=length(dp);
+    float cut=smoothstep(-.4,.15,-dp.y+.025*along+.15);
+    float head=beams*cut*smoothstep(.5,3.,along)*exp(-spread*spread*2.)*exp(-.037*dist);
+    vec3 glow=head*vec3(1.,.92,.74)*(tod==0.?.32:tod==1.?.66:1.24);
+    if(region==0. && tod!=0.){
+      float z=mod(-p.z-21.+24.,48.)-24.;
+      float x=p.x-(20.*cos((p.z+z)*.019)+6.5*cos((p.z+z)*.036)-32.*sin((p.z+z)*.008)-2.4*sin((p.z+z)*.053));
+      glow+=vec3(.43,.23,.095)*exp(-.026*(z*z+(x-4.)*(x-4.)));
+    }
+    if(region==1.)glow+=vec3(.76,.19,.02)*smoothstep(.22,.88,n(p.xz*.08+clockT*.028));
+    return glow;
+  }
+  vec3 haze(vec3 c,vec3 p){
+    vec3 dp=p-cameraPosition;
+    float d=length(dp);
+    vec3 dir=dp/d;
+    float f=d*density;
+    vec3 fog=air(dir);
+    if(region==1.){
+      float smoke=fb(p.xy*.055+p.z*.038+vec2(-.18,-.34)*clockT);
+      fog*=.59+.87*smoke;
+      f*=.58+smoke;
+    }
+    return mix(c,fog,1.-exp(-f*(.57+f*.42)));
+  }
+`
+export function sky(u) {
+  const sky = new T.Mesh(
+    new T.SphereGeometry(440, 32, 20),
+    new T.ShaderMaterial({
+      uniforms: u,
+      side: T.BackSide,
+      depthWrite: false,
+      vertexShader: `varying vec3 world;void main(){world=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}`,
+      fragmentShader:
+        common +
+        /*glsl*/ `
+    varying vec3 world;
+    void main(){
+      vec3 d=normalize(world);
+      float y=max(.001,d.y);
+      float s=length(sun-d);
+      vec3 c=mix(air(d),zenith,1.-exp(-y*3.6));
+      vec2 uv=d.xz/(y+.09)*1.6;
+      float cloud=fb(uv+vec2(clockT*.014,0.))+.11*fb(uv*6.);
+      vec3 tint=mix(mist,zenith,.52)+sunlight*.19;
+      if(region==1.){
+        cloud=fb(d.xy*6.+d.z*3.+vec2(-.044,-.1)*clockT+cloud*1.6);
+        c=mix(air(d)*1.45,zenith*.46,smoothstep(.18,.73,cloud+y*.35));
+      }else{
+        c=mix(c,tint,smoothstep(.42,.77,cloud)*smoothstep(.0,.24,y));
+        if(tod==2.)c+=smoothstep(.998,1.,hash(floor(d.xy*620.)))*smoothstep(.0,.4,y)*.75;
+      }
+      float disc=tod==1.?.031:.021;
+      c+=sunlight*(.34*exp(-s*6.)+.47*exp(-s*24.)+1.9*(1.-smoothstep(disc,disc+.002,s)))*(tod==2.?.48:1.);
+      float a=atan(d.x,-d.z);
+      for(int i=0;i<3;i++){
+        float k=float(i);
+        float h=fb(vec2(a*6.,8.+3.*k))*.29+fb(vec2(a*48.,k*2.))*.035-.08-.038*k;
+        if(region==3.)h*=smoothstep(-1.3,-.05,d.x);
+        if(region==2.)h*=.43;
+        if(region==1.)h*=.33;
+        vec3 hills=mix(air(d),zenith,.18+k*.14)+sunlight*.15*halo(d);
+        c=mix(c,hills,1.-smoothstep(h-.002,h+.002,d.y));
+      }
+      if(region==3. && d.y<.09){
+        float district=exp(-pow(abs((a+.69)*4.),2.));
+        float block=n(vec2(floor(a*107.),45.));
+        float high=district*(.009+.046*pow(block,4.))-.005;
+        if(d.y<high && d.y>-.011){
+          c=mix(mist,zenith,(tod==1.?.32:.54)+block*.19);
+          vec2 lightUV=vec2(a*640.,d.y*495.);
+          float windowLight=step(.73,n(floor(lightUV)))*step(.32,fract(lightUV.x))*step(.39,fract(lightUV.y));
+          if(tod!=0.)c+=vec3(1.,.68,.29)*(.1+windowLight)*district*(tod==2.?1.:.6);
+        }
+      }
+      if(region==3. && d.y<-.01){
+        vec2 ripples=vec2(d.x*11.,18.)/(-d.y+.031);
+        float wave=fb(ripples+clockT*.29)+.23*n(ripples*3.-clockT*.41);
+        c=mix(air(d),vec3(.06,.41,.53)*(ambient+.12),smoothstep(.0,.156,-d.y));
+        c+=sunlight*pow(max(0.,dot(reflect(d,vec3(0.,1.,0.)),sun)),54.)*smoothstep(.32,.68,wave);
+        c*=.61+wave*.56;
+        c+=sunlight*.35*smoothstep(.72,.89,wave)*smoothstep(.03,.16,-d.y);
+        if(tod==2.)c+=vec3(.69,.46,.16)*exp(-abs(a+.69)*4.)*smoothstep(.52,.81,wave);
+      }
+      gl_FragColor=vec4(c,1.);
+    }`,
+    }),
+  )
+  sky.frustumCulled = false
+  sky.renderOrder = 10
+  return sky
+}

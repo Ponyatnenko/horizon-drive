@@ -1,0 +1,246 @@
+import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { texture, gauge, trim } from './instruments.js'
+import { clamp, damp } from './road.js'
+import { common } from './light.js'
+
+export class Cabin {
+  constructor(u) {
+    const scene = (this.scene = new T.Scene())
+    this.camera = new T.PerspectiveCamera(61, 1, 0.018, 10)
+    this.rear = new T.PerspectiveCamera(38, 3, 0.1, 520)
+    this.target = new T.WebGLRenderTarget(480, 160)
+    this.target.texture.colorSpace = T.NoColorSpace
+    this.nextMirror = 0
+    this.lean = 0
+    const lamp = (this.light = new T.HemisphereLight(0xffeddf, 0x535460, 1.8))
+    const rim = (this.rim = new T.DirectionalLight(0xffc299, 2))
+    scene.add(lamp, rim)
+    const mat = (color, map = null, specular = 0x1e1e1e) =>
+      new T.MeshPhongMaterial({ color, map, specular, shininess: 24 })
+    const basic = (color, map = null) => new T.MeshBasicMaterial({ color, map })
+    const leather = mat(0xffffff, trim()),
+      rubber = mat(0x17181c),
+      black = mat(0x08090a),
+      chrome = mat(0xb7b6b5, null, 0xffffff)
+    const wood = mat(0xffffff, trim(true), 0x6a4830)
+    const add = (g, m, x, y, z, parent = scene) => {
+      const mesh = new T.Mesh(g, m)
+      mesh.position.set(x, y, z)
+      parent.add(mesh)
+      return mesh
+    }
+    const box = (x, y, z, w, h, d, m, r = 0, parent) =>
+      add(r ? new RoundedBoxGeometry(w, h, d, 2, r) : new T.BoxGeometry(w, h, d), m, x, y, z, parent)
+    const rod = (a, b, r, m, parent) => {
+      const p = new T.Vector3(...a),
+        q = new T.Vector3(...b),
+        pos = p.clone().lerp(q, 0.5)
+      const mesh = add(new T.CylinderGeometry(r, r, p.distanceTo(q), 10), m, ...pos.toArray(), parent)
+      mesh.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), q.sub(p).normalize())
+      return mesh
+    }
+    function star(x, y, z, r, m, parent) {
+      add(new T.TorusGeometry(r, r * 0.067, 6, 48), m, x, y, z, parent)
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3
+        const part = add(
+          new T.ConeGeometry(r * 0.112, r * 1.1, 5),
+          m,
+          x - Math.sin(a) * r * 0.45,
+          y + Math.cos(a) * r * 0.45,
+          z,
+          parent,
+        )
+        part.rotation.z = a
+      }
+    }
+    // Bonnet, raised creases, ornament and single-arm wiper.
+    const bonnet = new T.ShaderMaterial({
+      uniforms: { ...u, rearView: { value: this.target.texture } },
+      vertexShader: `
+      varying vec3 p;
+      void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      fragmentShader:
+        common +
+        `
+      uniform sampler2D rearView;varying vec3 p;
+      void main(){
+        float x=p.x-.33;
+        vec2 uv=vec2(.5+x*.45,clamp(-p.z*.51-.15,.05,.97));
+        vec3 refl=texture2D(rearView,uv).rgb;
+        vec3 c=ambient*.115+mix(mist,refl,.74)*(.48-.25*(p.z+2.));
+        c+=sunlight*pow(max(0.,1.-abs(x-sun.x)*1.6),9.)*.14;
+        c+=.11*ambient*exp(-abs(abs(x)-.54-.09*p.z)*85.);
+        gl_FragColor=vec4(c,1.);
+      }`,
+    })
+    box(0.33, 0.79, -1.62, 2.01, 0.073, 1.63, bonnet, 0.035).rotation.x = -0.056
+    star(0.33, 0.831, -2.36, 0.033, chrome)
+    box(0.33, 0.796, -2.36, 0.042, 0.022, 0.04, chrome)
+    rod([-0.57, 0.928, -1.052], [0.29, 0.925, -1.045], 0.008, black)
+    rod([0.32, 0.921, -0.977], [-0.12, 0.929, -1.048], 0.012, rubber)
+    // Dashboard and vents.
+    box(0.29, 0.777, -0.825, 2.52, 0.328, 0.476, leather, 0.056)
+    box(0.32, 0.793, -0.583, 2.54, 0.106, 0.067, wood, 0.008)
+    box(0.31, 0.849, -0.581, 2.56, 0.012, 0.074, rubber)
+    box(0.31, 0.733, -0.58, 2.56, 0.013, 0.072, black)
+    box(0.31, 0.668, -0.593, 2.54, 0.132, 0.066, leather, 0.022)
+    box(0.68, 0.788, -0.542, 0.112, 0.026, 0.014, rubber, 0.005)
+    for (const [x, w] of [
+      [-0.36, 0.132],
+      [0.243, 0.133],
+      [0.386, 0.133],
+      [0.948, 0.16],
+    ]) {
+      box(x, 0.88, -0.586, w + 0.017, 0.094, 0.035, rubber, 0.012)
+      box(x, 0.88, -0.565, w, 0.076, 0.013, black, 0.006)
+      for (let i = -3; i <= 3; i++) box(x, 0.88 + i * 0.0094, -0.557, w - 0.005, 0.004, 0.009, rubber, 0.001)
+      for (let i = -2; i <= 2; i++) box(x + w * 0.16 * i, 0.88, -0.556, 0.003, 0.073, 0.006, rubber)
+      box(x, 0.88, -0.548, 0.024, 0.009, 0.012, rubber, 0.002)
+    }
+
+    for (let i = -2; i <= 2; i++) {
+      box(0.311 + i * 0.042, 0.793, -0.543, 0.033, 0.059, 0.022, i === 0 ? mat(0x952615) : rubber, 0.006)
+      const symbol = texture(64, 64, (c) => {
+        c.fillStyle = '#fff'
+        c.font = '42px Arial'
+        c.textAlign = 'center'
+        c.fillText(['▤', '↟', '△', '▱', '▥'][i + 2], 32, 48)
+      })
+      const m = basic(0xdfcfbb, symbol)
+      m.transparent = true
+      add(new T.PlaneGeometry(0.021, 0.022), m, 0.311 + i * 0.042, 0.793, -0.531)
+    }
+    const dx = -0.073
+    box(dx, 0.935, -0.669, 0.449, 0.237, 0.242, leather, 0.068)
+    box(dx, 0.94, -0.554, 0.412, 0.192, 0.042, black, 0.021)
+    this.needles = []
+    for (const [type, shift, r] of [
+      [0, 0, 0.068],
+      [1, 0.127, 0.057],
+      [2, -0.127, 0.057],
+    ]) {
+      const x = dx + shift,
+        y = 0.957,
+        z = -0.528
+      add(new T.CircleGeometry(r, 64), basic(0xffffff, gauge(type)), x, y, z)
+      if (type === 2) continue
+      const pivot = new T.Group()
+      scene.add(pivot)
+      pivot.position.set(x, y, z + 0.002)
+      this.needles.push(pivot)
+      box(0, r * 0.36, 0, 0.0021, r * 1.03, 0.001, basic(0xff9517), 0, pivot)
+      add(new T.CircleGeometry(0.008, 24), rubber, x, y, z + 0.003)
+    }
+    for (let i = -7; i <= 7; i++)
+      box(dx + 0.021 * i, 0.874, -0.529, 0.018, 0.012, 0.009, i === -4 ? basic(0xeb8422) : rubber, 0.001)
+    this.indicator = box(dx, 0.874, -0.523, 0.012, 0.006, 0.003, basic(0x6df490))
+    // Tilted steering column, horn pad and four spokes.
+    box(dx - 0.157, 0.856, -0.44, 0.138, 0.018, 0.022, rubber, 0.006).rotation.z = 0.15
+    box(dx - 0.226, 0.846, -0.44, 0.052, 0.025, 0.027, black, 0.008)
+    const column = new T.Group()
+    scene.add(column)
+    column.position.set(dx, 0.922, -0.457)
+    column.rotation.x = -0.31
+    const wheel = (this.wheel = new T.Group())
+    column.add(wheel)
+    add(new T.TorusGeometry(0.179, 0.0168, 20, 104), leather, 0, 0, 0, wheel)
+    for (const side of [-1, 1]) {
+      box(side * 0.122, -0.004, 0, 0.113, 0.048, 0.03, leather, 0.013, wheel).rotation.z = 0.18 * side
+      box(side * 0.079, -0.102, 0, 0.042, 0.126, 0.032, leather, 0.012, wheel).rotation.z = side * 0.51
+    }
+    box(0, -0.015, 0.009, 0.213, 0.126, 0.052, leather, 0.025, wheel)
+    box(0, -0.011, 0.029, 0.193, 0.111, 0.022, rubber, 0.01, wheel)
+    star(0, 0.001, 0.041, 0.023, chrome, wheel)
+    // A tinted windshield with faint dust and reflected vent slats.
+    const glass = new T.ShaderMaterial({
+      uniforms: u,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 coord;
+        void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:
+        common +
+        `
+        varying vec2 coord;
+        void main(){
+          float y=coord.y;
+          float frame=abs(coord.x-.5)*2.;
+          float dust=smoothstep(.94,1.,n(coord*vec2(1290.,540.)));
+          float shade=.185*smoothstep(.56,.91,y)+.082*smoothstep(.68,.95,frame);
+          float dash=.07*(1.-smoothstep(.045,.133,abs(.095-y)));
+          float vent=smoothstep(.62,.67,cos(434.*y))*dash*(1.-smoothstep(.04,.09,abs(coord.x-.554)));
+          vec3 tone=mix(vec3(.085,.18,.24),ambient,.32)+dust*.45;
+          gl_FragColor=vec4(tone,.014+shade+dash-vent+dust*.13);
+        }`,
+    })
+    add(new T.PlaneGeometry(1.69, 0.91), glass, 0.257, 1.212, -0.667).rotation.x = 0.64
+    // Windshield frame and door top.
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? -0.57 : 1.095
+      rod([x, 0.863, -0.91], [x * 0.86, 1.63, -0.32], 0.051, leather)
+      rod([x * 1.055, 0.863, -0.91], [x * 0.92, 1.63, -0.32], 0.028, black)
+      box(x, 0.701, -0.25, 0.134, 0.442, 1.1, leather, 0.024)
+      box(x, 0.842, -0.28, 0.14, 0.03, 1, wood)
+    }
+    box(0.234, 1.546, -0.416, 1.95, 0.097, 0.736, leather, 0.031)
+    box(0.28, 0.387, -0.65, 1.79, 0.576, 0.54, black, 0.012)
+    box(0.28, 0.14, -0.24, 1.78, 0.09, 1.47, black)
+    box(0.31, 0.603, -0.548, 0.264, 0.14, 0.088, black, 0.012)
+    box(0.31, 0.644, -0.497, 0.214, 0.032, 0.016, mat(0x573119), 0.003)
+    box(0.31, 0.581, -0.494, 0.178, 0.017, 0.023, rubber, 0.002)
+    const mirror = (x, y, z, w, h, ang) => {
+      const parent = new T.Group()
+      scene.add(parent)
+      parent.position.set(x, y, z)
+      parent.rotation.y = ang
+      box(0, 0, 0, w + 0.022, h + 0.023, 0.042, rubber, 0.016, parent)
+      const map = this.target.texture
+      const geo = new T.PlaneGeometry(w, h)
+      const uv = geo.attributes.uv
+      for (let i = 0; i < uv.count; i++) {
+        const s = uv.getX(i)
+        uv.setX(i, ang === 0 ? 1 - s : (ang > 0 ? 1 : 0.52) - 0.52 * s)
+      }
+      const m = basic(0xb9c9d6, map)
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '')
+      }
+      add(geo, m, 0, 0, 0.0215, parent)
+    }
+    rod([0.276, 1.522, -0.66], [0.276, 1.397, -0.61], 0.017, black)
+    mirror(0.276, 1.399, -0.61, 0.236, 0.065, 0)
+    mirror(-0.78, 1.091, -0.837, 0.191, 0.107, 0.52)
+    mirror(1.197, 1.041, -0.76, 0.191, 0.107, -0.64)
+  }
+  draw(renderer, world, camera, car, u, dt, quality, shake, pan) {
+    const { camera: cam, rear } = this
+    if (u.clockT.value >= this.nextMirror) {
+      this.nextMirror = u.clockT.value + 1 / [10, 18, 30][quality]
+      rear.position.copy(camera.position)
+      rear.rotation.set(-Math.atan(car.road.grade(car.s)) - 0.05, Math.PI - car.yaw, 0, 'YXZ')
+      renderer.setRenderTarget(this.target)
+      renderer.render(world.scene, rear)
+      renderer.setRenderTarget(null)
+    }
+    this.lean = damp(this.lean, car.roll * shake, 5, dt)
+    cam.position.set(-this.lean * 0.59, 1.23 + car.bump * 0.007 * shake, car.pitch * 0.5 * shake)
+    cam.rotation.set(-0.136 - car.pitch * 0.29 * shake, -this.lean * 1.35 - pan, -this.lean * 0.7, 'YXZ')
+    cam.aspect = camera.aspect
+    cam.fov = camera.fov
+    cam.updateProjectionMatrix()
+    this.wheel.rotation.z = -car.steer * 2.02
+    this.needles[0].rotation.z = 2.29 - (4.58 * car.speed * 3.6) / 240
+    this.needles[1].rotation.z = 2.29 - (4.58 * car.rpm) / 7000
+    this.indicator.visible = !!u.beams.value
+    this.light.intensity = [2.6, 1.6, 0.48][u.tod.value]
+    this.rim.position.copy(u.sun.value)
+    this.rim.intensity = [2.8, 1.5, 0.4][u.tod.value]
+    this.rim.color.setRGB(...u.sunlight.value.toArray())
+    renderer.autoClear = false
+    renderer.clearDepth()
+    renderer.render(this.scene, cam)
+    renderer.autoClear = true
+  }
+}
