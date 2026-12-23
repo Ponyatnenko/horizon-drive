@@ -7,13 +7,40 @@ export const random = (seed) => () => {
 }
 
 const { sin, cos, abs } = Math
+export const biomes = [
+  // grip, half width, roughness, bend scale, particles, tree count, base height, range, crown, fog, sunset
+  [.63,4.3,.6,1,4500,44,9,16,.39,.0085,-.04],
+  [.94,4.05,.24,1.14,3900,36,8,13,.19,.016,-.48],
+  [.74,3.8,1,.91,330,21,7,10,.49,.0056,-.37],
+  [1.05,4.6,.15,1.27,90,7,10,9,.35,.004,-.63],
+  [.68,3.65,1.1,.84,3400,48,8,15,.68,.011,.25],
+].map(([grip,width,rough,scale,particles,count,height,range,crown,fog,sunset]) =>
+  ({grip,width,rough,scale,particles,count,height,range,crown,fog,sunset}))
+
 export class Road {
   constructor(id = 0) {
     this.id = id
-    this.grip = [0.58, 0.94, 0.74, 1.05][id]
-    this.width = [4.3, 4.05, 3.8, 4.6][id]
-    this.rough = [0.6, 0.24, 1, 0.15][id]
-    this.scale = [1, 1.14, 0.91, 1.27][id]
+    this.profile=biomes[id]
+    const {grip,width,rough,scale}=this.profile
+    Object.assign(this,{grip,width,rough,scale})
+    this.obstacles=new Map()
+  }
+  water(s,o) {
+    return this.id===4 ? clamp((sin(.43*s+1.6*o)+cos(.23*s-2.1*o)-1.12)*1.6) : 0
+  }
+  contact(s,x,w) {
+    const o=x-this.x(s), edge=abs(o)-this.width
+    const loose=clamp((edge+.36)*1.25)
+    const ice=this.id===0 ? clamp((sin(s*.096)-.72)*4)*(1-loose) : 0
+    const water=this.water(s,o)
+    const depth=this.id===0 ? clamp((edge+.17)*.86)*(.8+.18*sin(s*.2)) : loose*.21+water*.14
+    w.height=this.y(s,x)
+    w.material=['snow','asphalt','dirt','asphalt','mud'][this.id]
+    if(ice>.5) w.material='ice'
+    if(water>.3) w.material='water'
+    if(loose>.3) w.material=['powder','ash','grass','gravel','mud'][this.id]
+    w.mu=this.grip*(1-.5*loose-.47*ice-.31*water)
+    Object.assign(w,{depth,water,loose,x,s})
   }
   x(s) {
     const t = s / this.scale
@@ -42,7 +69,7 @@ export class Road {
       d = abs(o),
       m = Math.max(0, d - this.width)
     let h = this.height(s) + this.bank(s) * clamp(o, -6, 6)
-    if (!m) return h
+    if (!m) return h + this.rough*.009*(sin(1.7*s+o)+sin(.78*s-o)) - .052*this.water(s,o)
     if (this.id === 3 && o < 0) return h - Math.max(0, m - 1) * 1.5
     const noise =
       sin(s * 0.46 + d) * 0.13 + sin(0.11 * s - d * 0.63) * 0.28 + sin(0.026 * s + d * 0.31) * 0.46

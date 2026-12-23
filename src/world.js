@@ -32,6 +32,7 @@ export class World {
       if (m.isInstancedMesh) m.dispose()
       else m.geometry.dispose()
     }
+    g.road.obstacles.delete(i)
     this.parts.delete(i)
   }
   generate(i, r) {
@@ -39,15 +40,27 @@ export class World {
       rand = random(i * 37548271 + 13656 + 332 * r.id)
     const group = new T.Group()
     group.add(new T.Mesh(terrain(r, start, span), this.surface))
+    group.road=r
+    const obstacles=[]
+    r.obstacles.set(i,obstacles)
+    const solid=(x,s,radius,material)=>obstacles.push({x,s,radius,material})
+    if(r.id===0 || (r.id===4 && i%4===0)) {
+      for(const station of r.id===0?[start+21,start+45]:[start+21]){
+        solid(r.x(station)+5.4,station,.11,'metal')
+
+      }
+    }
     const b = {}
     for (const [name, args] of Object.entries(this.types)) b[name] = new Batch(...args)
     const shadows = (group.shadows = [])
-    if (r.id === 0) winter(start, r, b)
+    if (r.id===0 || (r.id===4 && i%4===0)) winter(start,r,b)
+    if(r.id===0)winter(start+24,r,b)
+    if(r.id===3)for(let s=start;s<start+48;s+=.42)solid(r.x(s)-r.width-.31,s,.065,'rail')
     if (r.id === 3) coastal(start, r, b)
     for (const side of [-1, 1]) {
       if (r.id === 1) burned(start, r, b, rand, side)
       if (r.id === 2) village(start, r, b, rand, side, shadows)
-      const total = [35, 32, 15, 7][r.id]
+      const total = r.profile.count
       for (let j = 0; j < total; j++) {
         const s = start + rand() * span
         let d = 1.86 + rand() ** 1.32 * 32
@@ -56,12 +69,13 @@ export class World {
           d = 1.25
         }
         if (r.id === 2 && d < 15 && Math.abs(i + (side === 1 ? 0 : 3)) % 6 < 3) d += 15
-        if (r.id === 0) d += 1.38
+        if (r.id === 0) d += 1.38 + (side<0 && i%11===5 ? 18:0)
         const x = r.x(s) + side * (r.width + d)
-        const h = [9, 8, 7, 10][r.id] + rand() * [16, 13, 10, 9][r.id]
+        const h = r.profile.height+rand()*r.profile.range
         const pine = r.id === 1 && j % 3 === 1
-        const w = h * [0.39, pine ? 0.34 : 0.19, 0.49, 0.35][r.id] * (0.74 + rand() * 0.45)
+        const w = h * (pine?.34:r.profile.crown) * (0.74 + rand() * 0.45)
         const y = r.y(s, x) - 0.22
+        solid(x,s,h*.013,"wood")
         const shade = 0.64 + rand() * 0.36
         if (r.id === 1 && d < 10 && !pine) {
           const tree = j % 2 ? b.snag : b.broken
@@ -86,6 +100,7 @@ export class World {
         const s = start + rand() * span
         const x = r.x(s) + side * (r.width + 1.23 + rand() ** 2 * 9)
         const k = 0.3 + rand() ** 2 * (r.id === 3 ? 1.6 : r.id === 1 ? 1.35 : 2.6)
+        if(k>1)solid(x,s,.41*k,"rock")
         b.rock.add(
           x,
           r.y(s, x) - 0.21,
@@ -93,7 +108,7 @@ export class World {
           k,
           k * (r.id === 0 ? 0.37 : 0.91),
           k * 1.06,
-          [0xdce9f7, 0x231e21, 0x69612d, 0x796142][r.id],
+          [0xdce9f7, 0x231e21, 0x69612d, 0x796142,0x405230][r.id],
           rand() * 3,
         )
       }
@@ -129,9 +144,10 @@ export class World {
           const s = start + m,
             x = r.x(s) + side * (r.width + 0.37),
             y = r.y(s, x)
-          b.box.add(x, y + 0.24, -s, 0.106, 1.3, 0.106, 0xcacdd0)
-          b.box.add(x, y + 0.69, -s, 0.11, 0.24, 0.112, 0x17181b)
-          b.box.add(x, y + 0.69, -s, 0.08, 0.105, 0.115, side === 1 ? 0xff5420 : 0xffe385)
+          solid(x,s,.056,'post')
+          b.box.add(x,y+.13,-s,.12,1.08,.12,0xcacdd0)
+          b.box.add(x,y+.79,-s,.12,.24,.12,0x17181b)
+          for(const face of [-1,1]) b.box.add(x, y + 0.79, -s+face*.073, 0.09, 0.105, 0.02, side === 1 ? 0xff5420 : 0xffe385)
         }
     }
     for (const batch of Object.values(b)) {
@@ -175,9 +191,11 @@ export class World {
   }
   update(car, quality) {
     const n = Math.floor(car.s / span)
-    const ahead = quality === 0 ? 4 : quality === 1 ? 6 : 8
-    for (const i of this.parts.keys()) if (i < n - 3 || i > n + ahead) this.remove(i)
-    for (let i = n - 3; i <= n + ahead; i++) if (!this.parts.has(i)) this.generate(i, car.road)
+    const range=[4,6,8,9][quality]
+    const ahead=Math.cos(car.yaw)<-.3 ? 4:range
+    const behind=Math.cos(car.yaw)<.3 ? range:4
+    for (const i of this.parts.keys()) if (i < n - behind || i > n + ahead) this.remove(i)
+    for (let i = n - behind; i <= n + ahead; i++) if (!this.parts.has(i)) this.generate(i, car.road)
     if (Math.abs(car.s - this.shadowFrom) > 28) this.shadows(car)
   }
 }
