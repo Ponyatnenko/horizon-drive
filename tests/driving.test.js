@@ -236,3 +236,31 @@ test('Ice reduces grip while accumulated snow separately increases wheel depth',
   }
   assert.ok(frozen && deep)
 })
+
+test('Front wheel angles share a turning centre and the rear axle stays straight', () => {
+  const car = flat()
+  drive(car, 0.65, { KeyD: true })
+  const [left, right, ...rear] = car.wheels
+  const radius = (w) => w.b + (w.a - rear[0].a) / Math.tan(w.steering)
+  assert.ok(left.steering > 0 && right.steering > left.steering)
+  assert.ok(Math.abs(radius(left) - radius(right)) < 1e-9)
+  assert.ok(rear.every((w) => w.steering === 0))
+  drive(car, 1, { KeyA: true })
+  assert.ok(left.steering < right.steering && right.steering < 0)
+  assert.ok(Math.abs(radius(left) - radius(right)) < 1e-9)
+})
+test('Wheel rotation follows signed tread speed at each physics step and resets on restart', () => {
+  const car = flat()
+  for (const keys of [{ KeyW: true }, { KeyS: true }]) {
+    car.reset()
+    drive(car, 0.65, keys)
+    const before = car.wheels.map((w) => w.rotation)
+    car.step(1 / 120, keys)
+    for (const [i, w] of car.wheels.entries()) {
+      assert.equal(Math.sign(w.spin), keys.KeyW ? 1 : -1)
+      assert.ok(Math.abs(Math.sin(w.rotation - before[i] + w.spin / (120 * 0.323))) < 1e-10)
+    }
+  }
+  car.reset()
+  assert.ok(car.wheels.every((w) => w.rotation === 0 && w.steering === 0))
+})

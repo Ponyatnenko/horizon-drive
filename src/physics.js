@@ -1,3 +1,4 @@
+import { axles, halfTrack, steerAt, tyreRadius } from './running-gear.js'
 import { collide } from './contacts.js'
 import { clamp, damp } from './road.js'
 const { abs, sign, cos, sin, atan2, tanh } = Math
@@ -40,8 +41,17 @@ export class Car {
       shift: 0,
       hitCooldown: 0,
       events: [],
-      wheels: [1.29, -1.51].flatMap((a) =>
-        [-0.77, 0.77].map((b) => ({ a, b, spin: 0, compression: 0, travel: 0, spray: 0 })),
+      wheels: axles.flatMap((a) =>
+        [-halfTrack, halfTrack].map((b) => ({
+          a,
+          b,
+          steering: 0,
+          rotation: 0,
+          spin: 0,
+          compression: 0,
+          travel: 0,
+          spray: 0,
+        })),
       ),
     })
   }
@@ -104,7 +114,7 @@ export class Car {
           5,
         )
       const limit = (w.mu * w.load) / this.mass
-      const angle = front ? this.angle : 0,
+      const angle = (w.steering = steerAt(this.angle, a, b)),
         C = cos(angle),
         S = sin(angle)
       const u = this.u - this.omega * b,
@@ -131,6 +141,7 @@ export class Car {
       w.spin = clamp(w.spin - pull * dt * 51, -53, 53)
       // Torque converter and differential limit excess wheelspin.
       w.spin = forward + clamp(w.spin - forward, -(brake || lock > 0.1 ? 55 : 5), 5)
+      w.rotation = (w.rotation - (dt * w.spin) / tyreRadius) % (2 * Math.PI)
       if (!front) rear += abs(w.spin) * 0.5
       const X = pull * C - lateral * S,
         Y = lateral * C + pull * S
