@@ -12,9 +12,11 @@ export class Optics {
     film.minFilter = T.LinearFilter
     const hdr = renderer.extensions.has('EXT_color_buffer_float')
     this.target = new T.WebGLRenderTarget(1, 1, { type: hdr ? T.HalfFloatType : T.UnsignedByteType })
+    this.hdr = hdr
     this.scene = new T.Scene()
     this.camera = new T.Camera()
     this.u = {
+      pan: { value: 0 },
       blade: { value: 0 },
       speed: { value: 0 },
       film: { value: film },
@@ -36,7 +38,7 @@ export class Optics {
           vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
           fragmentShader: `
       uniform sampler2D frame,film;
-      uniform float exposure,mode,gain,t,quality,blade,speed;
+      uniform float exposure,mode,gain,t,quality,blade,speed,pan;
       uniform vec2 px;
       varying vec2 v;
       vec3 linearAt(vec2 uv){vec3 a=texture2D(frame,uv).rgb;return a*a;}
@@ -44,8 +46,9 @@ export class Optics {
         vec2 d=v-.5;
         float r=dot(d,d);
         vec2 uv=v-d*r*(mode==2.?.097:mode==1.?.031:0.);
-        vec4 glass=texture2D(film,v);
-        float mask=min(.63,glass.a)*gain;
+        vec2 windowUV=vec2(v.x+tan(pan)*px.x/px.y*.74,v.y);
+        vec4 glass=texture2D(film,clamp(windowUV,0.,1.));
+        float mask=min(.63,glass.a)*gain*(1.-smoothstep(.46,.5,abs(windowUV.x-.5)));
         vec2 slope=vec2(dFdx(mask),dFdy(mask));
         vec3 c=linearAt(uv+slope*.017);
         if(quality>0.){
@@ -70,7 +73,7 @@ export class Optics {
           c=(c-.4)*1.06+.4+(noise-.5)*.032;
           c*=mode==1.?vec3(1.055,.99,.894):vec3(.968,1.,1.035);
         }
-        vec2 delta=vec2(v.x,1.-v.y)*vec2(960.,540.)-vec2(487.,338.);
+        vec2 delta=vec2(windowUV.x,1.-windowUV.y)*vec2(960.,540.)-vec2(487.,338.);
         vec2 axis=-vec2(cos(blade),sin(blade));
         float len=dot(delta,axis);
         float side=dot(delta,vec2(-axis.y,axis.x));
@@ -213,6 +216,11 @@ export class Optics {
   draw(renderer, world, camera) {
     renderer.getDrawingBufferSize(this.u.px.value)
     const { x, y } = this.u.px.value
+    const type = this.hdr && this.u.quality.value >= 2 ? T.HalfFloatType : T.UnsignedByteType
+    if (this.target.texture.type !== type) {
+      this.target.dispose()
+      this.target.texture.type = type
+    }
     this.target.setSize(x, y)
     this.u.px.value.set(1 / x, 1 / y)
     renderer.setRenderTarget(this.target)

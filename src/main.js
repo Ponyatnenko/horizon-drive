@@ -12,6 +12,7 @@ import { AudioMix } from './audio.js'
 import { createUI } from './ui.js'
 
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+renderer.shadowMap.type = T.PCFShadowMap
 document.body.prepend(renderer.domElement)
 const u = light(),
   world = new World(u),
@@ -60,7 +61,10 @@ function resize() {
   renderer.setPixelRatio(ratio)
   renderer.setSize(innerWidth, innerHeight)
 }
-addEventListener('resize', resize)
+addEventListener('resize', () => {
+  // Preserve the last presented frame while paused.
+  if (ui.playing) resize()
+})
 function time(value) {
   setLight(u, car.road, value)
   u.beams.value = Number(value !== 0)
@@ -167,6 +171,7 @@ function render(dt) {
   spray.update(dt, events)
   optics.update(dt, ui, car, u, events)
   events.length = 0
+  optics.u.pan.value = pan
   optics.draw(renderer, world, camera)
 
   cabin.draw(renderer, world, camera, car, u, dt, quality, shake, pan)

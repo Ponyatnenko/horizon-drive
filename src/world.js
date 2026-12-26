@@ -17,7 +17,7 @@ export class World {
     this.parts = new Map()
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 768
-    this.ctx = canvas.getContext('2d')
+    this.ctx = canvas.getContext('2d', { willReadFrequently: true })
     u.shadowTex.value = new T.CanvasTexture(canvas)
     this.shadowFrom = Infinity
   }

@@ -16,7 +16,20 @@ export class Cabin {
     this.lean = 0
     const lamp = (this.light = new T.HemisphereLight(0xffeddf, 0x535460, 1.8))
     const rim = (this.rim = new T.DirectionalLight(0xffc299, 2))
-    scene.add(lamp, rim)
+    scene.add(lamp, rim, rim.target)
+    rim.target.position.set(0.15, 0.92, -0.61)
+    Object.assign(rim.shadow.camera, {
+      left: -1.35,
+      right: 1.35,
+      top: 1.35,
+      bottom: -1.35,
+      near: 0.08,
+      far: 7,
+    })
+    rim.shadow.camera.updateProjectionMatrix()
+    rim.shadow.mapSize.set(1024, 1024)
+    rim.shadow.normalBias = 0.002
+    rim.shadow.bias = -0.00024
     const mat = (color, map = null, specular = 0x1e1e1e) =>
       new T.MeshPhongMaterial({ color, map, specular, shininess: 24 })
     const basic = (color, map = null) => new T.MeshBasicMaterial({ color, map })
@@ -273,9 +286,19 @@ export class Cabin {
     mirror(0.276, 1.399, -0.61, 0.236, 0.065, 0)
     mirror(-0.78, 1.091, -0.837, 0.191, 0.107, 0.52)
     mirror(1.197, 1.041, -0.76, 0.191, 0.107, -0.64)
+    scene.traverse((mesh) => {
+      if (!mesh.material?.isMeshPhongMaterial) return
+      mesh.receiveShadow = true
+      mesh.castShadow = mesh.geometry.type === 'CylinderGeometry' || mesh.parent === wheel
+    })
   }
   draw(renderer, world, camera, car, u, dt, quality, shake, pan) {
     const { camera: cam, rear } = this
+    const mirrorWidth = [300, 480, 660, 864][quality]
+    if (this.target.width !== mirrorWidth) {
+      this.target.setSize(mirrorWidth, mirrorWidth / 3)
+      this.nextMirror = 0
+    }
     if (u.clockT.value >= this.nextMirror) {
       this.nextMirror = u.clockT.value + 1 / [10, 18, 30, 40][quality]
       const grade = car.road.grade(car.s) * Math.cos(car.yaw) + car.pitch
@@ -312,11 +335,6 @@ export class Cabin {
     cam.aspect = camera.aspect
     cam.fov = camera.fov
     cam.updateProjectionMatrix()
-    const mirrorWidth = [300, 480, 660, 864][quality]
-    if (this.target.width !== mirrorWidth) {
-      this.target.setSize(mirrorWidth, mirrorWidth / 3)
-      this.nextMirror = 0
-    }
     this.wheel.rotation.z = -car.angle * 14.2
     this.needles[0].rotation.z = 2.29 - (4.58 * car.speed * 3.6) / 240
     this.needles[1].rotation.z = 2.29 - (4.58 * car.rpm) / 7000
@@ -334,7 +352,13 @@ export class Cabin {
     this.light.intensity += 1.4 * warm + 1.13 * flame
     for (const m of this.dials)
       m.color.set(u.tod.value === 2 ? 0xffab68 : u.beams.value ? 0xffddb2 : 0xffffff)
-    this.rim.position.copy(u.sun.value).applyAxisAngle(this.scene.up, car.yaw)
+    this.rim.position
+      .copy(u.sun.value)
+      .applyAxisAngle(this.scene.up, car.yaw)
+      .multiplyScalar(3)
+      .add(this.rim.target.position)
+    this.rim.castShadow = quality === 3
+    renderer.shadowMap.enabled = quality === 3
     this.rim.intensity = [2.8, 1.5, 0.4][u.tod.value] * (1 - u.shade.value * 0.62)
     this.rim.color.setRGB(...u.sunlight.value.toArray())
     renderer.autoClear = false

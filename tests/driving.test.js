@@ -183,3 +183,19 @@ test('Wet patches lower the contact height and friction', () => {
   assert.ok(wet.water > dry.water && wet.mu < dry.mu)
   assert.ok(wet.height < dry.height)
 })
+
+test('A driver using only steering and throttle can cover the first kilometre of every route', () => {
+  for (let id = 0; id < 5; id++) {
+    const road = new Road(id)
+    const car = new Car(road)
+    car.assist = 2
+    for (let frame = 0; frame < 2400 && car.s < 1000; frame++) {
+      const target = Math.atan2(road.x(car.s + 11) - car.x, 11)
+      const error = target - car.yaw - car.omega * 0.22
+      drive(car, 0.05, { KeyA: error < -0.035, KeyD: error > 0.035, KeyW: car.speed < 13 })
+      car.events.length = 0
+      assert.ok(Math.abs(car.x - road.x(car.s)) < road.width - 1)
+    }
+    assert.ok(car.s >= 1000)
+  }
+})
