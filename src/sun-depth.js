@@ -5,6 +5,12 @@ import * as T from 'three'
 export class SunDepth {
   constructor(u, types) {
     this.u = u
+    // WebGL validates every active sampler2DShadow before drawing, even if
+    // sunPixel disables the lookup. A null texture can bind a colour fallback.
+    this.inactive = new T.DepthTexture(1, 1)
+    this.inactive.compareFunction = T.LessEqualCompare
+    this.inactive.needsUpdate = true
+    u.sunDepth.value = this.inactive
     this.camera = new T.OrthographicCamera(-48, 48, 48, -48, 0.5, 280)
     this.camera.layers.set(1)
     this.solid = new T.MeshBasicMaterial({ side: T.DoubleSide, colorWrite: false })
@@ -32,11 +38,11 @@ export class SunDepth {
     const q = u.quality.value
     if (q < 2 || u.tod.value === 2) {
       u.sunPixel.value = 0
+      u.sunDepth.value = this.inactive
       this.valid = false
       if (q < 2 && this.target) {
         this.target.dispose()
         this.target = null
-        u.sunDepth.value = null
       }
       return
     }

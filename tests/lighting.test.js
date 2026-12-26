@@ -48,6 +48,21 @@ test('World and cabin share a format and reset exposure only on frame changes', 
   assert.equal(fallback.cabin.texture.type, T.UnsignedByteType)
 })
 
+test('Cold starts on Low, Medium and at night bind a valid shadow sampler without drawing shadows', () => {
+  for (const [quality, time] of [[0, 0], [1, 1], [2, 2], [3, 2]]) {
+    const u = light()
+    u.quality.value = quality
+    u.tod.value = time
+    const depth = new SunDepth(u, {})
+    depth.draw({}, {})
+    const map = u.sunDepth.value
+    assert.equal(u.sunPixel.value, 0)
+    assert.equal(map.format, T.DepthFormat)
+    assert.equal(map.compareFunction, T.LessEqualCompare)
+    assert.ok(map.version > 0, 'The GPU must allocate the fallback before its first draw')
+  }
+})
+
 test('Sun depth is cached near the car, refreshed on movement and disabled at night', () => {
   const u = light()
   u.sun.value.set(0.4, 0.7, 0.1).normalize()
@@ -55,6 +70,9 @@ test('Sun depth is cached near the car, refreshed on movement and disabled at ni
   u.tod.value = 1
   const material = new T.ShaderMaterial({ uniforms: { atlas: { value: { image: { width: 16 } } } } })
   const depth = new SunDepth(u, { tree: [null, material], canopy: [null, material] })
+  const inactive = u.sunDepth.value
+  assert.ok(inactive.isDepthTexture && inactive.version > 0)
+  assert.equal(inactive.compareFunction, T.LessEqualCompare)
   const mesh = new T.Mesh(undefined, material)
   mesh.layers.enable(1)
   const world = { parts: new Map([[0, { children: [mesh] }]]) }
@@ -69,6 +87,7 @@ test('Sun depth is cached near the car, refreshed on movement and disabled at ni
   depth.draw(renderer, world)
   assert.equal(mesh.material, material)
   assert.equal(u.sunPixel.value, 1 / 1536)
+  assert.notEqual(u.sunDepth.value, inactive)
   u.eye.value.z -= 3
   depth.draw(renderer, world)
   assert.equal(count, 1)
@@ -78,7 +97,9 @@ test('Sun depth is cached near the car, refreshed on movement and disabled at ni
   u.tod.value = 2
   depth.draw(renderer, world)
   assert.equal(u.sunPixel.value, 0)
+  assert.equal(u.sunDepth.value, inactive)
   u.quality.value = 1
   depth.draw(renderer, world)
-  assert.equal(u.sunDepth.value, null)
+  assert.equal(u.sunDepth.value, inactive)
+  assert.equal(depth.target, null)
 })
