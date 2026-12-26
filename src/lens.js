@@ -97,7 +97,8 @@ const finish =
   rays +
   /*glsl*/ `
   uniform sampler2D cabinImage,film,flare,history;
-  uniform float outside,mode,quality,pan,blade,speed,gain,t,shutter;
+  uniform float outside,mode,quality,pan,blade,speed,gain,t,shutter,region;
+  uniform sampler2D noiseTex;
   uniform mat4 previousVP;
   vec3 moving(vec2 uv){
     vec3 c=texture2D(frame,uv).rgb;
@@ -133,6 +134,15 @@ const finish =
     vec2 windowUV=vec2(uv.x+tan(pan)*px.x/px.y*.74,uv.y);
     vec4 glass=texture2D(film,clamp(windowUV,0.,1.));
     float mask=(1.-outside)*min(.63,glass.a)*gain*(1.-smoothstep(.45,.5,abs(windowUV.x-.5)));
+    if(region==0.&&quality>1.&&outside<.5){
+      float edge=abs(windowUV.x-.5)*1.9+.38*pow(abs(windowUV.y-.65),1.4);
+      float noise=texture2D(noiseTex,windowUV*vec2(4.,2.)).r;
+      float frost=texture2D(noiseTex,windowUV*vec2(.36,.24)).r;
+      float rim=smoothstep(.83,1.12,edge+noise*.105+frost*.2)*.44*gain;
+      rim*=1.-smoothstep(.48,.52,abs(windowUV.x-.5));
+      glass.rgb=mix(glass.rgb,vec3(.72,.84,.95),rim/(rim+mask+.001));
+      mask=max(mask,rim);
+    }
     vec2 slope=vec2(dFdx(mask),dFdy(mask));
     vec2 sceneUV=uv+slope*.017;
     vec3 scene=moving(sceneUV);

@@ -147,8 +147,8 @@ const ui = createUI({
       setTimeout(() => URL.revokeObjectURL(link.href), 15000)
     })
   },
-  wipe() {
-    optics.wipe()
+  wipe(wash = false) {
+    optics.wipe(wash)
   },
   recover() {
     tracks.reset()
@@ -252,7 +252,9 @@ function render(dt) {
   }
   optics.u.pan.value = pan
   u.chase.value = Number(exterior)
+  world.reflections.draw(renderer, world, camera, car, dt)
   optics.draw(renderer, world, camera, dt)
+  u.reflectionOn.value = 0
   u.chase.value = 0
 
   if (!exterior)

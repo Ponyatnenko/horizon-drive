@@ -25,6 +25,7 @@ const help = [
   ['Ручник', 'Space'],
   ['Фары · ближний, дальний, выкл.', 'L'],
   ['Дворник', 'V'],
+  ['Омыватель', 'Shift + V'],
   ['Камера из салона / снаружи', 'C'],
   ['Снаружи · расстояние', 'Колесо мыши'],
   ['Сменить освещение', 'T'],
@@ -281,7 +282,7 @@ export function createUI(actions) {
     play()
   }
   $('pause').onclick = pause
-  $('wipe').onclick = actions.wipe
+  $('wipe').onclick = (e) => actions.wipe(e.shiftKey)
   const view = () => {
     const outside = actions.view()
     $('camera').classList.toggle('on', outside)
@@ -319,8 +320,10 @@ export function createUI(actions) {
     else if (ui.playing) {
       if (e.code === 'Escape') pause()
       else if (e.code === 'KeyC') view()
-      else if (e.code === 'KeyV') actions.wipe()
-      else if (e.code === 'KeyR') {
+      else if (e.code === 'KeyV') {
+        actions.wipe(e.shiftKey)
+        if (e.shiftKey) notice('Омыватель')
+      } else if (e.code === 'KeyR') {
         actions.restart()
         notice('С начала маршрута')
       } else if (e.code === 'KeyH') $('hud').hidden = !$('hud').hidden
