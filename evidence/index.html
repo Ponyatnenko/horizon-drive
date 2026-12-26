@@ -17,11 +17,14 @@ a{color:#ffc16c}small{color:#ffc16c;letter-spacing:.2em}h1{line-height:1.2}p{col
 </style>
 <small>PONYATNENKO &nbsp; / &nbsp; ГОРИЗОНТ</small>
 <h1>Отражения, свет и окружение</h1>
-<p>Выберите обновление, маршрут и время суток. Перетащите разделитель по кадру. Слева предыдущая версия, справа новая. В джунглях посмотрите на отражения листвы в лужах, в осенней деревне на фасад избы и оттенки рощи. Оба кадра сняты в начале маршрута на Ultra при 1440 × 900. Снег, дым и дождь движутся, поэтому их положение может отличаться.</p>
+<p>Выберите обновление, маршрут и время суток. Перетащите разделитель по кадру. Слева предыдущая версия, справа новая. В Канаде обратите внимание на подсветку елей у обочины и дым над огнём. В джунглях сравните отражения листвы на капоте и в лужах. Оба кадра сняты в начале маршрута на Ultra при 1440 × 900. Снег, дым и дождь движутся, поэтому их положение может отличаться.</p>
 <nav id="versions" aria-label="Обновление"></nav>
 <nav id="lightRoutes" aria-label="Маршрут для сравнения"></nav>
 <nav id="lightTimes" aria-label="Время суток для сравнения"></nav>
 <figure><img id="currentLight" alt="После обновления"><img id="oldLight" alt="До обновления"><div id="lightBar"></div><input id="compareLight" type="range" aria-label="Сравнить освещение" value="50"><figcaption><b>До</b><b>После</b></figcaption></figure>
+<h2>Канада в сумерках</h2>
+<p>Поездка на Ultra. Свет от ближайших очагов меняется по мере движения. Запись игрового холста без звука.</p>
+<video controls muted playsinline preload="metadata" src="wildfire.webm"></video>
 <h2>Седан со стороны водителя</h2>
 <p>Перетащите разделитель по кадру. Слева версия до правок, справа обновлённая модель. Для боковых окон сравниваются кадры до и после подгонки торпеды. Все ракурсы сняты в Калифорнии на Ultra.</p>
 <nav id="views"></nav>
@@ -65,14 +68,20 @@ nav.children[start].click()
 }
 const stages=['day','evening','night'],labels=['День','Вечер','Ночь']
 const routeNames=['Зимний лес','Леса Канады','Русская осень','Калифорния','Джунгли']
-let lightRoute=0,lightTime=1,environment=true
+const comparisons=[
+  ['Свет пожара и кроны','original','polished'],
+  ['Лес и отражения','final','forest'],
+  ['Шейдеры и освещение','light','final']
+]
+let lightRoute=1,lightTime=1,version=0
 function showLight(){
+  const [,before,after]=comparisons[version]
   const frame=lightRoute+stages[lightTime]+'.jpg'
-  document.querySelector('#currentLight').src=(environment?'forest':'final')+frame
-  document.querySelector('#oldLight').src=(environment?'final':'light')+frame
+  document.querySelector('#currentLight').src=after+frame
+  document.querySelector('#oldLight').src=before+frame
 }
-choose('#versions',['Лес и отражения','Шейдеры и освещение'],i=>{environment=i===0;showLight()})
-choose('#lightRoutes',routeNames,i=>{lightRoute=i;showLight()})
+choose('#versions',comparisons.map(row=>row[0]),i=>{version=i;showLight()})
+choose('#lightRoutes',routeNames,i=>{lightRoute=i;showLight()},1)
 choose('#lightTimes',labels,i=>{lightTime=i;showLight()},1)
 choose('#times',labels,i=>{document.querySelector('#now').src='forest0'+stages[i]+'.jpg';document.querySelector('#old').src='before0'+stages[i]+'.jpg'},1)
 choose('#views',['Левый борт','Спереди слева','Сзади слева','За рулём','Левое окно','Правое окно'],i=>{
