@@ -108,6 +108,19 @@ export class Car {
     const handbrakeExit = clamp(this.slide * 3.6) * this.throttle
     // Relax stability control briefly when the driver powers out of a handbrake turn.
     const driveShare = 1 - this.assist * 0.28 * (1 - handbrakeExit)
+    // A bank resists pushing deeper. At crawling speed the wheels can
+    // compact loose snow when travelling along the bank or out of it.
+    let relief = 0
+    if (r.id === 0 && this.reverse && this.u < 0.2) {
+      // Reverse retraces the compacted track, with extra relief at launch.
+      relief = 0.88 + 0.06 * clamp((4 - speed) / 2)
+    } else if (r.id === 0 && speed < 4 && abs(this.x - r.x(this.s)) > r.width - 2) {
+      const slope = r.slope(this.s)
+      const outward = (sign(this.x - r.x(this.s)) * (si - slope * co)) / Math.hypot(1, slope)
+      const deeper = clamp((outward - 0.025) / 0.27)
+      const crawl = clamp((4 - speed) / 2)
+      relief = 0.94 * (1 - deeper) * crawl
+    }
     for (const [index, w] of this.wheels.entries()) {
       const { a, b } = w,
         front = a > 0
@@ -176,8 +189,7 @@ export class Car {
       fy += Y
       moment += a * Y - b * X
       off += w.loose * 0.25
-      // Backing over the compressed track costs less than pushing fresh snow.
-      const packing = r.id === 0 && this.reverse && this.u < 0.2 ? 0.12 : 1
+      const packing = 1 - relief * clamp((w.depth - 0.12) / 0.23)
       const drag =
         packing * (w.depth * (0.66 + 0.043 * this.speed) + w.depth ** 2 * (1.15 + 0.022 * this.speed ** 2))
       resist += drag

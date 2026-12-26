@@ -264,3 +264,35 @@ test('Wheel rotation follows signed tread speed at each physics step and resets 
   car.reset()
   assert.ok(car.wheels.every((w) => w.rotation === 0 && w.steering === 0))
 })
+
+test('A sedan buried in either bank can crawl out facing the road or steer out from parallel', () => {
+  for (const side of [-1, 1]) {
+    for (const angle of [0, 0.6, Math.PI / 2]) {
+      const road = new Road(0)
+      const car = new Car(road)
+      car.s = 8
+      car.x = road.x(car.s) + side * (road.width + 1.9)
+      car.yaw = Math.atan(road.slope(car.s)) - side * angle
+      const atRest = car.x
+      drive(car, 1, {})
+      assert.equal(car.x, atRest)
+      const keys = { KeyW: true }
+      if (!angle) keys[side > 0 ? 'KeyA' : 'KeyD'] = true
+      let steps = 0
+      while (Math.abs(car.x - road.x(car.s)) > road.width - 0.9 && steps++ < 720)
+        car.step(1 / 120, keys)
+      assert.ok(steps < 720, 'failed to leave bank ' + side + ' at angle ' + angle)
+      assert.ok(car.u > 0)
+    }
+  }
+})
+
+test('Powder covering an ice patch retains enough rear grip to reverse', () => {
+  const car = flat()
+  car.road.ice = () => 1
+  car.x = car.road.width + 2.5
+  car.s = 8
+  car.yaw = Math.PI / 2
+  drive(car, 3, { KeyS: true })
+  assert.ok(car.x < car.road.width && car.u < 0)
+})

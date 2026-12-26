@@ -77,7 +77,8 @@ export class Road {
     if (ice > 0.5) w.material = 'ice'
     if (water > 0.3) w.material = 'water'
     if (loose > 0.3) w.material = ['powder', 'ash', 'grass', 'gravel', 'mud'][this.id]
-    w.mu = this.grip * (1 - 0.5 * loose - 0.47 * ice - 0.31 * water)
+    // Deep powder covers the ice. Adding both penalties left almost no grip.
+    w.mu = this.grip * (1 - 0.5 * loose - 0.47 * ice * (1 - loose) - 0.31 * water)
     Object.assign(w, { depth, water, loose, x, s })
   }
   x(s) {
