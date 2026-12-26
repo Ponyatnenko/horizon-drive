@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Горизонт · Сравнение версий</title>
+<style>
+body{margin:auto;max-width:1120px;background:#0c1219;color:#efeee8;font:16px/1.6 system-ui;padding:3vw}
+nav{display:flex;gap:8px;flex-wrap:wrap}button{border:0;border-radius:12px;background:#1e2a35;color:white;font:inherit;padding:8px 20px;cursor:pointer}
+button.on{background:#ffc16c;color:#101822}
+figure{position:relative;margin:18px 0;overflow:hidden;border-radius:16px}
+img,video{display:block;width:100%;border-radius:12px}
+#old{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+#bar{position:absolute;inset:0 auto 0 50%;width:2px;background:#ffc16c;pointer-events:none}
+input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+figcaption{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none}
+b{background:#0b1526cc;padding:4px 13px;border-radius:9px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px}
+a{color:#ffc16c}small{color:#ffc16c;letter-spacing:.2em}h1{line-height:1.2}p{color:#bac8d3}
+</style>
+<small>PONYATNENKO &nbsp; / &nbsp; ГОРИЗОНТ</small>
+<h1>Зимний лес до и после обновления</h1>
+<p>Потяните разделитель. Слева исходная версия на высоких настройках, справа обновлённая на Ultra. Оба кадра сняты в начале маршрута. Изменился и угол обзора камеры.</p>
+<nav id="times"></nav>
+<figure><img id="now" alt="Обновлённая версия"><img id="old" alt="Исходная версия"><div id="bar"></div><input type="range" aria-label="Сравнить кадры" value="50"><figcaption><b>До</b><b>После</b></figcaption></figure>
+<h2>Пять маршрутов</h2><nav id="routes"></nav>
+<section id="photos"></section>
+<h2>За рулём</h2><p>Записи игрового холста без звука и экранных кнопок. В конце зимней поездки включён ручник.</p>
+<section>
+<div>До обновления<video controls muted playsinline src="before.webm"></video></div>
+<div>После обновления<video controls muted playsinline src="after.webm"></video></div>
+<div>Джунгли<video controls muted playsinline src="rain.webm"></video></div>
+</section>
+<p><a href="../Горизонт.html">Открыть игру ↗</a></p>
+<script>
+function choose(selector,names,action,start=0){
+const nav=document.querySelector(selector)
+names.forEach((name,i)=>{const b=document.createElement('button');b.textContent=name;nav.append(b);b.onclick=()=>{for(const el of nav.children)el.classList.toggle('on',el===b);action(i)}})
+nav.children[start].click()
+}
+const stages=['day','evening','night'],labels=['День','Вечер','Ночь']
+choose('#times',labels,i=>{document.querySelector('#now').src='final0'+stages[i]+'.jpg';document.querySelector('#old').src='before0'+stages[i]+'.jpg'},1)
+document.querySelector('input').oninput=e=>{document.querySelector('#bar').style.left=e.target.value+'%';document.querySelector('#old').style.clipPath='inset(0 '+(100-e.target.value)+'% 0 0)'}
+choose('#routes',['Зимний лес','Леса Канады','Русская осень','Калифорния','Джунгли'],i=>{document.querySelector('#photos').innerHTML=stages.map((v,j)=>'<div><p>'+labels[j]+'</p><a href="final'+i+v+'.jpg"><img src="final'+i+v+'.jpg" alt="'+labels[j]+'"></a></div>').join('')},4)
+</script>
+</html>
