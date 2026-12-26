@@ -1,3 +1,4 @@
+import { common } from './light.js'
 import * as T from 'three'
 const colors = {
   powder: 0xc9dcfb,
@@ -8,20 +9,23 @@ const colors = {
   gravel: 0xbba58a,
 }
 export class Spray {
-  constructor(scene) {
+  constructor(scene, u) {
     const geo = (this.geo = new T.BufferGeometry())
     for (const a of ['position', 'color'])
       geo.setAttribute(a, new T.BufferAttribute(new Float32Array(384 * 3), 3))
     const mesh = new T.Points(
       geo,
       new T.ShaderMaterial({
+        uniforms: u,
         vertexColors: true,
         transparent: true,
         depthWrite: false,
-        vertexShader: `varying vec3 shade;
+        vertexShader:
+          common +
+          `varying vec3 shade;
         void main(){vec4 mv=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*mv; gl_PointSize=clamp(68./max(.1,-mv.z),1.,49.);
-        shade=sqrt(color);}`,
+        shade=color*radiance(ambient*.83+illuminate(position)+sunlight*.23);}`,
         fragmentShader: `varying vec3 shade;
         void main(){float r=length(gl_PointCoord-.5);
         gl_FragColor=vec4(shade,.64*(1.-smoothstep(.06,.5,r)));}`,

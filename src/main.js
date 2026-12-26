@@ -20,8 +20,8 @@ const u = light(),
   particles = weather(u)
 world.weather = particles
 world.scene.add(particles)
-const optics = new Optics(renderer),
-  spray = new Spray(world.scene)
+const optics = new Optics(renderer, u),
+  spray = new Spray(world.scene, u)
 const tracks = new Tracks(world.scene)
 const camera = new T.PerspectiveCamera(61, 1, 0.15, 520)
 const cabin = new Cabin(u),
@@ -43,6 +43,7 @@ let exterior = false,
   distance = 6.25
 function view() {
   exterior = !exterior
+  optics.lens.valid = false
   if (!sedan) sedan = new Sedan(world, u)
   sedan.root.visible = false
   sedan.next = 0
@@ -151,6 +152,7 @@ const ui = createUI({
   },
   recover() {
     tracks.reset()
+    optics.lens.valid = false
     car.recover()
     spray.reset()
     look = pan = cabin.nextMirror = cabin.lean = 0
@@ -222,9 +224,11 @@ function render(dt) {
   u.eye.value.copy(camera.position)
   u.facing.value.set(Math.sin(yaw), -Math.cos(yaw))
   u.grade.value = r.grade(s) * Math.cos(yaw) + r.bank(s) * Math.sin(yaw) + car.pitch
+  u.roll.value = car.roll + r.bank(s)
   u.clockT.value = t
   world.update(car, quality)
   world.maps.update(dt)
+  world.sunDepth.draw(renderer, world)
   tracks.update(car, t)
   const events = car.events
   for (const e of events) if (e.type === 'hit') audio.impact(e)
@@ -248,10 +252,24 @@ function render(dt) {
   }
   optics.u.pan.value = pan
   u.chase.value = Number(exterior)
-  optics.draw(renderer, world, camera)
+  optics.draw(renderer, world, camera, dt)
   u.chase.value = 0
 
-  if (!exterior) cabin.draw(renderer, world, camera, car, u, dt, quality, shake, pan)
+  if (!exterior)
+    cabin.draw(
+      renderer,
+      world,
+      camera,
+      car,
+      u,
+      dt,
+      quality,
+      shake,
+      pan,
+      optics.lens.cabin,
+      optics.lens.world.texture,
+    )
+  optics.lens.compose(renderer, camera)
   ui.update(car, u.beams.value)
   if (dt > 0) audio.update(car, t)
 }

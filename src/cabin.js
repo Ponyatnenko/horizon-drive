@@ -101,42 +101,49 @@ export class Cabin {
       )
     }
     // Bonnet, raised creases, ornament and single-arm wiper.
-    const bonnet = new T.ShaderMaterial({
-      uniforms: { ...u, rearView: { value: this.target.texture } },
+    const bonnet = (this.bonnet = new T.ShaderMaterial({
+      uniforms: { ...u, forwardScene: { value: null }, viewScale: { value: new T.Vector2() } },
       vertexShader: `
-      varying vec3 p;
-      void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      varying vec3 p,hoodNormal;
+      void main(){hoodNormal=normal;p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       fragmentShader:
         common +
         `
-      uniform sampler2D rearView;varying vec3 p;
+      uniform sampler2D forwardScene;uniform vec2 viewScale;varying vec3 p,hoodNormal;
       void main(){
         float x=p.x-.33;
         float edge=abs(x);
         float rib=abs(edge-.57-.071*p.z);
-        vec2 uv=vec2(.5+x*.45,clamp(-p.z*.37+.16-.19*edge*edge+.055*exp(-rib*40.),.05,.97));
-        vec3 refl=texture2D(rearView,uv).rgb;
-        vec3 c=ambient*.07+mix(mist,refl,.83)*(.44-.21*(p.z+2.));
-        c+=sunlight*pow(max(0.,1.-abs(x-sun.x)*1.6),9.)*.14;
-        c+=.26*ambient*exp(-rib*123.);
+        vec3 V=normalize(p-cameraPosition);
+        vec3 N=normalize(hoodNormal);
+        vec3 reflected=reflect(V,N);
+        vec3 ray=mat3(viewMatrix)*reflected;
+        vec2 uv=.5+.5*viewScale*ray.xy/max(.01,-ray.z);
+        float frameEdge=max(abs(uv.x-.5),abs(uv.y-.5));
+        vec3 scene=texture2D(forwardScene,clamp(uv,.003,.997)).rgb;
+        vec3 fallback=radiance(mix(mist,zenith,sat(reflected.y*2.5)));
+        vec3 refl=mix(scene,fallback,smoothstep(.41,.51,frameEdge));
+        float fresnel=.039+.61*pow(1.-sat(dot(N,-V)),5.);
+        vec3 c=radiance(ambient)*vec3(.036,.061,.089)+refl*fresnel*.8;
+        c+=radiance(ambient)*.084*exp(-rib*123.);
         for(int j=0;j<5;j++){
           vec3 delta=street[j]-eye;
           vec2 axis=vec2(-facing.y,facing.x);
           vec2 center=vec2(dot(axis,delta.xz)*.105+.26,dot(facing,delta.xz)*.059-1.58);
           vec2 blur=(p.xz-center)*vec2(3.6,1.65);
-          if(tod!=0.)c+=vec3(1.,.54,.19)*exp(-dot(blur,blur))*.45*step(-100.,delta.y);
+          if(tod!=0.)c+=vec3(1.,.39,.12)*exp(-dot(blur,blur))*.19*step(-100.,delta.y);
         }
         if(region<1.5){
           float grit=n(p.xz*249.);
           float mask=smoothstep(.71,.97,grit)*smoothstep(.46,.77,fb(p.xz*3.))*sat(clockT*.014);
-          c=mix(c,region==0.?ambient:vec3(.12,.092,.08),mask);
+          c=mix(c,region==0.?radiance(ambient):vec3(.013,.009,.007),mask);
         }
         c*=1.-.7*smoothstep(.70,.96,edge);
-        c+=ambient*.22*exp(-abs(edge-.714-.018*p.z)*150.);
+        c+=radiance(ambient)*.095*exp(-abs(edge-.714-.018*p.z)*150.);
         c*=1.-.77*exp(-abs(edge-.729-.018*p.z)*180.);
         gl_FragColor=vec4(c,1.);
       }`,
-    })
+    }))
     // A crowned steel hood with rolled fenders, tapered nose and two pressed ribs.
     const hood = new T.PlaneGeometry(2, 1, 84, 32).rotateX(-Math.PI / 2)
     const grid = hood.attributes.position
@@ -149,6 +156,7 @@ export class Cabin {
       const crease = 0.014 * Math.exp(-Math.abs(Math.abs(x) - 0.57 - 0.071 * z) * 38)
       grid.setXYZ(i, x, crown + crease, z)
     }
+    hood.computeVertexNormals()
     add(hood, bonnet, 0.33, 0, 0)
     badge(0.33, 0.831, -2.36, 0.033, chrome)
     box(0.33, 0.796, -2.36, 0.042, 0.022, 0.04, chrome)
@@ -337,7 +345,7 @@ export class Cabin {
           float dash=.07*(1.-smoothstep(.045,.133,abs(.095-y)));
           float vent=smoothstep(.62,.67,cos(434.*y))*dash*(1.-smoothstep(.04,.09,abs(coord.x-.554)));
           vec3 tone=mix(vec3(.085,.18,.24),ambient,.32)+dust*.45;
-          gl_FragColor=vec4(tone,.014+shade+dash-vent+dust*.13);
+          gl_FragColor=vec4(radiance(tone),.014+shade+dash-vent+dust*.13);
         }`,
     })
     add(new T.PlaneGeometry(1.69, 0.91), glass, 0.257, 1.212, -0.667).rotation.x = 0.64
@@ -400,9 +408,6 @@ export class Cabin {
         uv.setXY(i, 1 - s, y / h + 0.5)
       }
       const m = basic(0xb9c9d6, map)
-      m.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '')
-      }
       add(geo, m, 0, 0, 0.0215, parent)
     }
     rod([0.276, 1.522, -0.59], [0.276, 1.397, -0.61], 0.017, black)
@@ -420,7 +425,7 @@ export class Cabin {
       mesh.castShadow = mesh.geometry.type === 'CylinderGeometry' || mesh.parent === wheel
     })
   }
-  draw(renderer, world, camera, car, u, dt, quality, shake, pan) {
+  draw(renderer, world, camera, car, u, dt, quality, shake, pan, targetBuffer, forwardScene) {
     const { camera: cam, rear } = this
     const mirrorWidth = [300, 480, 660, 864][quality]
     if (this.target.width !== mirrorWidth) {
@@ -463,6 +468,11 @@ export class Cabin {
     cam.aspect = camera.aspect
     cam.fov = camera.fov
     cam.updateProjectionMatrix()
+    this.bonnet.uniforms.forwardScene.value = forwardScene
+    this.bonnet.uniforms.viewScale.value.set(
+      cam.projectionMatrix.elements[0],
+      cam.projectionMatrix.elements[5],
+    )
     this.wheel.rotation.z = -car.angle * 14.2
     this.needles[0].rotation.z = 2.29 - (4.58 * car.speed * 3.6) / 240
     this.needles[1].rotation.z = 2.29 - (4.58 * car.rpm) / 7000
@@ -486,9 +496,11 @@ export class Cabin {
     renderer.shadowMap.enabled = quality === 3
     this.rim.intensity = [2.8, 1.5, 0.4][u.tod.value] * (1 - u.shade.value * 0.62)
     this.rim.color.setRGB(...u.sunlight.value.toArray())
-    renderer.autoClear = false
-    renderer.clearDepth()
+    renderer.setRenderTarget(targetBuffer)
+    const alpha = renderer.getClearAlpha()
+    renderer.setClearAlpha(0)
     renderer.render(this.scene, cam)
-    renderer.autoClear = true
+    renderer.setClearAlpha(alpha)
+    renderer.setRenderTarget(null)
   }
 }

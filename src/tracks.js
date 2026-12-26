@@ -26,7 +26,7 @@ export class Tracks {
           float aliased=smoothstep(.21,.58,fwidth(zig));
           float fade=1.-smoothstep(6.,26.,seconds-values.z);
           float alpha=(1.-smoothstep(.71,1.,x))*mix(.165+.124*block,.21,aliased);
-          gl_FragColor=vec4(.058,.052,.049,fade*alpha);
+          gl_FragColor=vec4(.0046,.0041,.0038,fade*alpha);
         }`,
         transparent: true,
 

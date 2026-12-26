@@ -29,7 +29,7 @@ export function weather(u) {
       gl_PointSize=clamp(sz/(-mv.z),1.,12.);
       float alpha=smoothstep(.35,2.4,-mv.z)*(.37+.59*position.x);
       vec3 col=region==2.?vec3(.97,.54,.06):fire?vec3(.64,.58,.52):vec3(.91,.97,1.);
-      tint=vec4(spark?vec3(1.45,.54,.045):col*(ambient+.32+illuminate(q+eye)),alpha);
+      tint=vec4(radiance(spark?vec3(1.45,.54,.045):col*(ambient+.32+illuminate(q+eye))),alpha);
     }`,
     fragmentShader: `uniform float region;varying vec4 tint;
     void main(){gl_FragColor=tint;gl_FragColor.a*=1.-smoothstep(.1,.5,length((gl_PointCoord-.5)*(region==4.?vec2(4.7,1.):vec2(1.))));}`,

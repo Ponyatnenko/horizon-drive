@@ -1,3 +1,4 @@
+import { SunDepth } from './sun-depth.js'
 import { RoadMaps } from './materials.js'
 import { artwork } from './art.js'
 import { roadside, scenery, burned, coastal, village } from './places.js'
@@ -16,6 +17,7 @@ export class World {
     this.silhouettes = new Map()
     this.maps = new RoadMaps(u)
     this.types = { ...objects(u), ...scenery(u) }
+    this.sunDepth = new SunDepth(u, this.types)
     this.surface = groundMaterial(u)
     this.parts = new Map()
     const canvas = document.createElement('canvas')
@@ -25,6 +27,7 @@ export class World {
     this.shadowFrom = Infinity
   }
   clear() {
+    this.sunDepth.valid = false
     for (const i of this.parts.keys()) this.remove(i)
     this.shadowFrom = Infinity
   }
@@ -220,9 +223,12 @@ export class World {
           )
         }
     }
-    for (const batch of Object.values(b)) {
+    for (const [kind, batch] of Object.entries(b)) {
       const m = batch.mesh()
-      if (m) group.add(m)
+      if (m) {
+        if (!m.material.transparent && kind !== 'foliage') m.layers.enable(1)
+        group.add(m)
+      }
     }
     this.scene.add(group)
     this.parts.set(i, group)
@@ -295,6 +301,7 @@ export class World {
     this.maps.use(car.road.id)
     const n = Math.floor(car.s / span)
     const range = [4, 6, 8, 9][quality]
+    this.u.rangeLimit.value = [174, 257, 342, 390][quality]
     const ahead = Math.cos(car.yaw) < -0.3 ? 4 : range
     const behind = Math.cos(car.yaw) < 0.3 ? range : 4
     for (const i of this.parts.keys()) if (i < n - behind || i > n + ahead) this.remove(i)

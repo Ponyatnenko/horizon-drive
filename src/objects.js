@@ -87,6 +87,9 @@ export function objects(u) {
           gl_Position=vec4(2.,2.,2.,1.);return;
         }
       }
+      #ifdef SUN_DEPTH
+        delta=normalize(cameraPosition.xz-eye.xz);
+      #endif
       vec3 side=normalize(vec3(delta.y,0.,-delta.x));
       p=center+side*position.x*abs(instanceMatrix[0].x)+vec3(0.,position.y*instanceMatrix[1].y,0.);
       float phase=dot(center.xz,vec2(.49,.23));
@@ -175,12 +178,16 @@ export function objects(u) {
         fade*=smoothstep(.03,.12,tip+.19*st.y);
       }
       if(tex.a*fade<.58)discard;
+      #ifdef SUN_DEPTH
+        gl_FragColor=vec4(1.);
+      #else
       vec3 sky=ambient*(.48+.62*st.y);
       float shafts=shadow(p)*.55+.45;
       vec3 key=(tod==2.?.04:.61)*sunlight*shafts*(.22+st.y);
       float occlusion=mix(.34,1.,smoothstep(.18,.6,st.y));
       vec3 c=tex.rgb*vec3(.81,.95,.79)*(sky+key+illuminate(p))*base.r*occlusion;
       gl_FragColor=vec4(haze(c,p),1.);
+      #endif
     }`,
   })
   const tree = new T.ShaderMaterial({
@@ -199,9 +206,19 @@ export function objects(u) {
       if(evergreen)range=vec2(5.,407.);
       vec4 pix=texture2D(atlas,vec2(mix(range.x,range.y,st.x)/1536.,st.y));
       if(pix.a<.32)discard;
+      #ifdef SUN_DEPTH
+        gl_FragColor=vec4(1.);
+      #else
       float shade=.45+.45*st.y+.24*abs(st.x-.5);
       vec3 light=ambient*shade+illuminate(p);
-      if(tod!=2.)light+=sunlight*(.07+.42*st.y*st.y);
+      if(tod!=2.){
+        float lit=shadow(p);
+        float back=pow(sat(dot(normalize(p-cameraPosition),sun)),5.);
+        float rim=(1.-smoothstep(.34,.97,pix.a))*back;
+        float scattering=region==0.?.22:.53;
+        light+=sunlight*((.09+.46*st.y*st.y)*(.28+.72*lit)+rim*scattering);
+        light*=.9+.1*lit;
+      }
       if(region==1.)light*=.46;
       vec3 c=pix.rgb*base*light;
       if(region==4.){
@@ -213,6 +230,7 @@ export function objects(u) {
         c=vec3(.032,.023,.023)+pow(needle,2.)*light*vec3(.38,.16,.09);
       }
       gl_FragColor=vec4(haze(c,p),1.);
+      #endif
     }`,
   })
   const foliage = new T.ShaderMaterial({
@@ -248,7 +266,7 @@ export function objects(u) {
     void main(){
       float r=length(st-.5)*2.;
       float power=(exp(-r*5.)+.55*exp(-r*15.)+1.4*exp(-r*65.))*(1.-smoothstep(.55,1.,r));
-      gl_FragColor=vec4(base,power*exp(-distance(p,cameraPosition)*density*.52)*(tod==0.?.0:1.));
+      gl_FragColor=vec4(radiance(base),power*exp(-distance(p,cameraPosition)*density*.52)*(tod==0.?.0:1.));
     }`,
   })
   const box = new T.BoxGeometry(),

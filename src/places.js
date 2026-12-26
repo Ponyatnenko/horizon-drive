@@ -38,7 +38,7 @@ export function scenery(u) {
       vec3 c=vec3(1.13,.16,.012)*smoothstep(.05,.52,heat)
         +vec3(.6,.56,.11)*smoothstep(.47,.89,heat)+vec3(.1,.28,.46)*smoothstep(.86,1.,heat);
       c+=vec3(.36,.044,.006)*plume*mask*(1.-h);
-      gl_FragColor=vec4(c,exp(-distance(cameraPosition,p)*.021));
+      gl_FragColor=vec4(radiance(c)*vec3(1.,1.34,1.15),exp(-distance(cameraPosition,p)*.021));
     }`,
   })
   const hut = new T.ShaderMaterial({

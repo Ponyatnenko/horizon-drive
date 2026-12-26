@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { random } from './road.js'
 import { common } from './light.js'
 
 export function terrain(road, from, len) {
@@ -48,24 +49,42 @@ export function terrain(road, from, len) {
 function grains() {
   const size = 512,
     data = new Uint8Array(size * size * 4)
-  const h = (x, y) =>
-    Math.sin(((x * 33 + y * 7) * Math.PI) / 256) * 0.3 +
-    Math.cos(((y * 71 - x * 13) * Math.PI) / 256) * 0.26 +
-    Math.sin(((x * 171 - y * 84) * Math.PI) / 256) * 0.18
-  for (let i = 0; i < size * size; i++) {
-    const x = i % size,
-      y = Math.floor(i / size),
-      z = h(x, y)
-    data.set(
-      [
-        127 + 92 * (h(x + 1, y) - z),
-        127 + 92 * (h(x, y + 1) - z),
-        127 + 134 * z,
-        255 * Math.abs(Math.sin(i * 133.77)),
-      ],
-      i * 4,
-    )
+  // Periodic noise avoids seams, with ridges, packed grains and crystals in one tile.
+  const rng = random(214748)
+  const heights = new Float32Array(size * size)
+  const at = (x, y) => (x & 511) + ((y & 511) << 9)
+  const smooth = (t) => t * t * (3 - 2 * t)
+  for (const [step, weight] of [
+    [32, 0.3],
+    [16, 0.24],
+    [8, 0.17],
+    [4, 0.15],
+    [2, 0.09],
+    [1, 0.05],
+  ]) {
+    const n = size / step
+    const lattice = Float32Array.from({ length: n * n }, () => rng() * 2 - 1)
+    const sample = (x, y) => lattice[(x % n) + (y % n) * n]
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const i = Math.floor(x / step),
+          j = Math.floor(y / step)
+        const tx = smooth((x % step) / step),
+          ty = smooth((y % step) / step)
+        const a = sample(i, j) * (1 - tx) + sample(i + 1, j) * tx
+        const b = sample(i, j + 1) * (1 - tx) + sample(i + 1, j + 1) * tx
+        heights[at(x, y)] += weight * (a * (1 - ty) + b * ty)
+      }
   }
+  const pack = (v) => Math.max(0, Math.min(255, Math.round(128 + v * 127)))
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const i = at(x, y)
+      data[4 * i] = pack((heights[at(x + 1, y)] - heights[at(x - 1, y)]) * 2.65)
+      data[4 * i + 1] = pack((heights[at(x, y + 1)] - heights[at(x, y - 1)]) * 2.65)
+      data[4 * i + 2] = pack(heights[i] * 1.5)
+      data[4 * i + 3] = rng() * 255
+    }
   const t = new T.DataTexture(data, size, size)
   t.wrapS = t.wrapT = T.RepeatWrapping
   t.generateMipmaps = true
@@ -85,7 +104,7 @@ export function groundMaterial(u) {
       /*glsl*/ `
     varying vec3 p,N; uniform sampler2D grains,albedoTex,normalTex,armTex,vergeColor,vergeNormal,vergeArm;
     uniform float ready; varying vec3 state;
-    vec3 dielectric(vec3 albedo,vec3 normal,vec3 V,float micro,float occlusion,float shade){
+    vec3 dielectric(vec3 albedo,vec3 normal,vec3 V,float micro,float occlusion,float shade, vec3 local){
       vec3 H=normalize(V+sun);
       float nv=max(.025,dot(normal,V)),nl=sat(dot(normal,sun)),nh=sat(dot(normal,H));
       float a2=pow(micro,4.);
@@ -94,9 +113,9 @@ export function groundMaterial(u) {
       float G=nv/(nv*(1.-k)+k)*nl/(nl*(1.-k)+k);
       float F=.038+.962*pow(1.-sat(dot(H,V)),5.);
       float spec=min(.84,D*F*G/max(.02,4.*nv));
-      vec3 skyLight=ambient*ambient*(.32+.38*shade)*occlusion;
-      vec3 key=sunlight*sunlight*shade*(tod==2.?.07:tod==1.?.76:1.);
-      vec3 local=illuminate(p);
+      vec3 skyLight=radiance(ambient)*(.44+.27*shade)*occlusion;
+      vec3 key=radiance(sunlight)*shade*(tod==2.?.07:tod==1.?.76:1.);
+
       return albedo*(skyLight+key*(nl+.09)+local*(.55+local)) + key*spec;
     }
     varying vec2 coord;
@@ -122,7 +141,7 @@ export function groundMaterial(u) {
         snow+=.12*smoothstep(-.86,.28,edge);
         snow=mix(snow,.82+roadNoise*.53,smoothstep(.03,.38,edge));
         color=vec3(snow)*vec3(.92,.97,1.);
-      color=mix(color,vec3(.46,.51,.59)+roadNoise,.56*ice*(1.-smoothstep(-.5,.1,edge)));
+        color=mix(color,vec3(.46,.51,.59)+roadNoise,.56*ice*(1.-smoothstep(-.5,.1,edge)));
       }else if(region==4.){
         color=mix(vec3(.16,.103,.071),vec3(.51,.32,.195),dirt)+roadNoise-.092*tracks+.12*(streak-.5);
         color=mix(color,vec3(.11,.24,.057)+roadNoise,smoothstep(-.62,.78,edge+rough-.5));
@@ -146,13 +165,27 @@ export function groundMaterial(u) {
         color=mix(color,earth+roadNoise*1.5+(dirt-.5)*.32,smoothstep(-.25,.25,edge+.28*(rough-.5)));
       }
       vec3 norm=normalize(N);
-      vec4 tex=texture2D(grains,p.xz*.19);
-      if(quality>1.)tex=mix(tex,texture2D(grains,p.zx*.48+.07*rough),.47);
-      norm=normalize(norm+vec3(tex.r-.5,0.,tex.g-.5)*(.31-.23*wet));
+      vec4 tex=texture2D(grains,p.xz*.24);
+      vec2 relief=tex.rg-.5;
+      float packedSnow=clamp(.2+.59*tracks+.33*ice-.25*state.z,0.,1.);
+      if(quality>1. && region==0.){
+        vec3 wind=texture2D(grains,p.xz*vec2(.038,.064)).rgb-.5;
+        vec3 striae=texture2D(grains,q*vec2(.415,.018)+wind.z*.07).rgb-.5;
+        vec3 crust=texture2D(grains,p.zx*.79).rgb-.5;
+        float lateral=sign(offset-halfWidth*.47)*sign(q.x)*sign(abs(offset-halfWidth*.47)-.78);
+        float furrow=exp(-pow(abs(rut-.2)*11.,2.))*lateral;
+        relief=relief*.47+wind.xy*.93+crust.yx*.42;
+        relief+=packedSnow*vec2(striae.x*1.31-.27*furrow,striae.y*.19);
+        color*=1.+wind.z*.23+crust.z*.16+striae.z*tracks*.39;
+        color*=mix(vec3(1.),vec3(.83,.91,1.02),.43*packedSnow);
+      }
+      norm=normalize(norm+vec3(relief.x,0.,relief.y)*(.26-.21*wet));
       float sh=shadow(p);
-      vec3 light=ambient*(.5+.34*sh+.22*dot(norm,sun)) + illuminate(p);
+      vec3 local=illuminate(p);
+      vec3 light=ambient*(.57+.29*sh+.2*dot(norm,sun))+local;
       if(tod!=2.)light+=sunlight*sh*.15*(1.+dot(norm,sun));
-      vec3 c=color*light;
+      vec3 c=radiance(color*light);
+      float micro=.73;
       if(ready>0. && quality>0.){
         vec2 st=p.xz*vec2(.29,-.29)+.078*vec2(dirt,rough*.18);
         vec2 alt=mat2(.73,.68,-.68,.73)*st*.52;
@@ -176,26 +209,46 @@ export function groundMaterial(u) {
         }
         float strength=(region==0.?.64:region==4.?.39:.55)*(1.-wet*.95);
         norm=normalize(norm+strength*vec3(detail.x,0.,-detail.y));
-        float micro=clamp(arm.g-.36*tracks-.32*ice-.6*wet,.11,.96);
+        micro=clamp(arm.g-.31*tracks-.37*ice-.62*wet,.11,.96);
         vec3 paint=max(color,vec3(.01));
         float road=region==1.||region==3.?1.-margin:1.;
         float markings=(region==1.||region==3.)?smoothstep(.46,.75,paint.r):0.;
         float tint=region==0.?.47:region==4.?.52:.65;
-        vec3 diffuse=mix(paint*paint,albedo,tint*road*(1.-markings));
+        vec3 diffuse=mix(radiance(paint),albedo,tint*road*(1.-markings));
         diffuse*=1.-tracks*.14-wet*.35;
-        vec3 physical=dielectric(diffuse,norm,-viewDir,micro,mix(1.,arm.r,.67),sh);
-        c=mix(c,sqrt(max(physical,vec3(0.))),ready*(quality==1.?.49:.83));
+        vec3 physical=dielectric(diffuse,norm,-viewDir,micro,mix(1.,arm.r,.67),sh,local);
+        c=mix(c,physical,ready*(quality==1.?.49:.83));
         c*=1.-.19*state.z*float(region!=0.);
       }
-      float glare=pow(max(0.,dot(reflect(viewDir,norm),sun)),22.);
-      c+=sunlight*glare*sh*(grain*.06+.05+tracks*.12)*(tod==2.?.14:1.);
-      if(region==0.)c+=(max(0.,grain-.9)+max(0.,tex.a-.964)*4.*glare)*light;
-      float film=max(wet,ice*.46)*(1.-smoothstep(-.35,.2,edge));
       vec3 refl=reflect(viewDir,norm);
-      vec3 sky=mix(air(refl),zenith,sat(refl.y*2.));
+      float smoothness=1.-micro;
+      float glare=pow(sat(dot(refl,sun)),16.+68.*smoothness);
+      c+=radiance(sunlight)*glare*sh*(grain*.06+.05+tracks*.12)*(tod==2.?.14:1.);
+      if(region==0.){
+        float crystal=smoothstep(.76,.97,tex.a);
+        float sparkle=crystal*(glare*sh+.13*local.r)*(1.-packedSnow);
+        c+=vec3(.82,.92,1.)*(sparkle+.025*(tex.b-.5)*light);
+        c*=mix(vec3(.81,.91,1.05),vec3(1.),sat(sh+local.r));
+        c+=radiance(ambient)*(.033+.05*state.z)*(1.-tracks);
+      }
+      float film=max(wet,ice*.61)*(1.-smoothstep(-.35,.2,edge));
       float fresnel=pow(1.-sat(dot(-viewDir,norm)),4.);
-      c=mix(c,sky*(.25+.75*sh)+sunlight*glare,film*(.29+.55*fresnel));
-      c+=illuminate(p)*fresnel*(.09+.23*film+.09*tracks);
+      vec3 sky=radiance(mix(air(refl),zenith,sat(refl.y*2.)));
+      c=mix(c,sky*(.22+.78*sh)+radiance(sunlight)*glare,film*(.16+.58*fresnel)*(.49+.51*smoothness));
+      c+=local*fresnel*(.022+.091*film+.037*tracks);
+      // Local luminaires form broken, elongated reflections on the wet road.
+      if(quality>1. && tod!=0. && region!=2.){
+        float coat=region==0.?.023+.06*tracks:region==1.?.13:.038;
+        float polish=coat+film*.89;
+        vec3 specDir=reflect(viewDir,normalize(mix(N,norm,.24+.22*micro)));
+        for(int i=0;i<5;i++){
+          vec3 L=street[i]-p;
+          float d2=dot(L,L);
+          if(d2>2500.)continue;
+          float lobe=pow(sat(dot(specDir,L*inversesqrt(d2+.01))),16.+98.*smoothness);
+          c+=vec3(1.,.43,.156)*lobe*polish*(.33+fresnel)*exp(-.0019*d2);
+        }
+      }
       if(region==1.){
         // Narrow broken reflections on wet asphalt, dark ash beside the pavement.
         float water=smoothstep(.23,.71,streak*.32+dirt*.34+rough*.19+grain*.15);
@@ -203,10 +256,10 @@ export function groundMaterial(u) {
         vec3 ember=vec3(1.,.29,.063);
         float binder=smoothstep(-.32,.16,edge+.28*(rough-.5));
         c*=mix(.67,.54,binder);
-        c+=ember*(.045+.37*glint)*water*(1.-binder)*(.24+.76*sh);
+        c+=ember*(.013+.23*glint)*water*(1.-binder)*(.24+.76*sh);
         c+=ember*binder*smoothstep(.78,.97,grain)*smoothstep(.54,.75,dirt);
       }
-      gl_FragColor=vec4(haze(c,p),1.);
+      gl_FragColor=vec4(atmosphere(max(c,0.),p),1.);
     }`,
   })
 }

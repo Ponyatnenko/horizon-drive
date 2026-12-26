@@ -66,7 +66,7 @@ export class Sedan {
       if(dot(norm,V)<0.)norm=-norm;
       vec3 R=reflect(-V,norm);
       float f=pow(1.-sat(dot(V,norm)),4.);
-      vec3 env=textureCube(surround,R,gloss>.65?.15:1.18).rgb;
+      vec3 env=sRGBTransferOETF(textureCube(surround,R,gloss>.65?.15:1.18)).rgb;
       // Two lobes for metallic base and clear lacquer, with a grazing sky reflection.
       float lacquer=step(.4,gloss)*(1.-step(.7,gloss));
       float soft=pow(sat(dot(R,sun)),21.);
@@ -95,7 +95,7 @@ export class Sedan {
       if(abs(gloss-.16)<.001)c+=vec3(.52,.029,.006)*shine*exp(-80.*pow(abs(abs(localPos.x)-.61),2.))*fluting;
       c+=gloss*(env*(.51+f*.87)+spec*sunlight*shade+local*.35);
       float transmission=abs(gloss-.73)<.002?(.45+.46*f):1.;
-      gl_FragColor=vec4(c,transmission);
+      gl_FragColor=vec4(radiance(c),transmission);
     }`,
       })
     const paint = finishMat(0x435969, 0.53),
