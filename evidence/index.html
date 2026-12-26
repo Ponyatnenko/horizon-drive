@@ -7,16 +7,21 @@ nav{display:flex;gap:8px;flex-wrap:wrap}button{border:0;border-radius:12px;backg
 button.on{background:#ffc16c;color:#101822}
 figure{position:relative;margin:18px 0;overflow:hidden;border-radius:16px}
 img,video{display:block;width:100%;border-radius:12px}
-#old,#prior{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
-#bar,#split{position:absolute;inset:0 auto 0 50%;width:2px;background:#ffc16c;pointer-events:none}
+#old,#prior,#oldLight{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+#bar,#split,#lightBar{position:absolute;inset:0 auto 0 50%;width:2px;background:#ffc16c;pointer-events:none}
 input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
 figcaption{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none}
 b{background:#0b1526cc;padding:4px 13px;border-radius:9px}
-section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px}
+nav+nav{margin-top:10px}figure:focus-within{outline:2px solid #ffc16c}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px}
 a{color:#ffc16c}small{color:#ffc16c;letter-spacing:.2em}h1{line-height:1.2}p{color:#bac8d3}
 </style>
 <small>PONYATNENKO &nbsp; / &nbsp; ГОРИЗОНТ</small>
-<h1>Седан со стороны водителя</h1>
+<h1>Свет и материалы дороги</h1>
+<p>Выберите маршрут и время суток. Потяните разделитель, чтобы сравнить свет фар, тени и отражения на капоте. Оба кадра сняты в начале маршрута на Ultra при 1440 × 900. Снег, дым и дождь движутся, поэтому их положение может отличаться.</p>
+<nav id="lightRoutes" aria-label="Маршрут для сравнения"></nav>
+<nav id="lightTimes" aria-label="Время суток для сравнения"></nav>
+<figure><img id="currentLight" alt="Новые шейдеры"><img id="oldLight" alt="Прежние шейдеры"><div id="lightBar"></div><input id="compareLight" type="range" aria-label="Сравнить освещение" value="50"><figcaption><b>До</b><b>После</b></figcaption></figure>
+<h2>Седан со стороны водителя</h2>
 <p>Перетащите разделитель по кадру. Слева версия до правок, справа обновлённая модель. Для боковых окон сравниваются кадры до и после подгонки торпеды. Все ракурсы сняты в Калифорнии на Ultra.</p>
 <nav id="views"></nav>
 <figure><img id="updated" alt="Новая модель"><img id="prior" alt="Прежняя модель"><div id="split"></div><input id="compare" type="range" aria-label="Сравнить автомобиль" value="35"><figcaption><b>До</b><b>После</b></figcaption></figure>
@@ -44,6 +49,15 @@ names.forEach((name,i)=>{const b=document.createElement('button');b.textContent=
 nav.children[start].click()
 }
 const stages=['day','evening','night'],labels=['День','Вечер','Ночь']
+const routeNames=['Зимний лес','Леса Канады','Русская осень','Калифорния','Джунгли']
+let lightRoute=0,lightTime=1
+function showLight(){
+  const frame=lightRoute+stages[lightTime]+'.jpg'
+  document.querySelector('#currentLight').src='final'+frame
+  document.querySelector('#oldLight').src='light'+frame
+}
+choose('#lightRoutes',routeNames,i=>{lightRoute=i;showLight()})
+choose('#lightTimes',labels,i=>{lightTime=i;showLight()},1)
 choose('#times',labels,i=>{document.querySelector('#now').src='final0'+stages[i]+'.jpg';document.querySelector('#old').src='before0'+stages[i]+'.jpg'},1)
 choose('#views',['Левый борт','Спереди слева','Сзади слева','За рулём','Левое окно','Правое окно'],i=>{
   const view=['LS','LF','LR','cabin','left','right'][i]
@@ -57,6 +71,6 @@ for(const range of document.querySelectorAll('input[type="range"]')){
   }
   range.oninput()
 }
-choose('#routes',['Зимний лес','Леса Канады','Русская осень','Калифорния','Джунгли'],i=>{document.querySelector('#carLink').href=document.querySelector('#car').src='../screenshots/exterior'+i+'.jpg';document.querySelector('#photos').innerHTML=stages.map((v,j)=>'<div><p>'+labels[j]+'</p><a href="final'+i+v+'.jpg"><img src="final'+i+v+'.jpg" alt="'+labels[j]+'"></a></div>').join('')},4)
+choose('#routes',routeNames,i=>{document.querySelector('#carLink').href=document.querySelector('#car').src='../screenshots/exterior'+i+'.jpg';document.querySelector('#photos').innerHTML=stages.map((v,j)=>'<div><p>'+labels[j]+'</p><a href="final'+i+v+'.jpg"><img src="final'+i+v+'.jpg" alt="'+labels[j]+'"></a></div>').join('')},4)
 </script>
 </html>
