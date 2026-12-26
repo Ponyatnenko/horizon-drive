@@ -96,9 +96,8 @@ const shafts =
 const finish =
   rays +
   /*glsl*/ `
-  uniform sampler2D cabinImage,film,flare,history;
-  uniform float outside,mode,quality,pan,blade,speed,gain,t,shutter,region;
-  uniform sampler2D noiseTex;
+  uniform sampler2D cabinImage,flare,history;
+  uniform float outside,mode,quality,speed,t,shutter;
   uniform mat4 previousVP;
   vec3 moving(vec2 uv){
     vec3 c=texture2D(frame,uv).rgb;
@@ -131,37 +130,14 @@ const finish =
     float r=dot(d,d);
     vec2 uv=v-d*r*(mode==2.?.079:mode==1.?.021:0.);
     vec4 room=outside>.5?vec4(0.):texture2D(cabinImage,uv);
-    vec2 windowUV=vec2(uv.x+tan(pan)*px.x/px.y*.74,uv.y);
-    vec4 glass=texture2D(film,clamp(windowUV,0.,1.));
-    float mask=(1.-outside)*min(.63,glass.a)*gain*(1.-smoothstep(.45,.5,abs(windowUV.x-.5)));
-    if(region==0.&&quality>1.&&outside<.5){
-      float edge=abs(windowUV.x-.5)*1.9+.38*pow(abs(windowUV.y-.65),1.4);
-      float noise=texture2D(noiseTex,windowUV*vec2(4.,2.)).r;
-      float frost=texture2D(noiseTex,windowUV*vec2(.36,.24)).r;
-      float rim=smoothstep(.83,1.12,edge+noise*.105+frost*.2)*.44*gain;
-      rim*=1.-smoothstep(.48,.52,abs(windowUV.x-.5));
-      glass.rgb=mix(glass.rgb,vec3(.72,.84,.95),rim/(rim+mask+.001));
-      mask=max(mask,rim);
-    }
-    vec2 slope=vec2(dFdx(mask),dFdy(mask));
-    vec2 sceneUV=uv+slope*.017;
-    vec3 scene=moving(sceneUV);
-    vec3 glow=quality>1.?texture2D(flare,sceneUV).rgb:vec3(0.);
+    vec3 scene=moving(uv);
+    vec3 glow=quality>1.?texture2D(flare,uv).rgb:vec3(0.);
     if(mode>0.){
       vec2 shift=d*r*px*(1.6+speed*6.);
-      scene.r=mix(scene.r,texture2D(frame,sceneUV+shift).r,.28);
-      scene.b=mix(scene.b,texture2D(frame,sceneUV-shift).b,.28);
+      scene.r=mix(scene.r,texture2D(frame,uv+shift).r,.28);
+      scene.b=mix(scene.b,texture2D(frame,uv-shift).b,.28);
     }
     scene+=glow;
-    vec3 residue=sRGBTransferEOTF(glass).rgb*(.14+.63*scene+glow*1.7);
-    scene=mix(scene,residue,mask)+max(0.,slope.y-slope.x)*(.045+scene*.52);
-    vec2 delta=vec2(windowUV.x,1.-windowUV.y)*vec2(960.,540.)-vec2(487.,338.);
-    vec2 axis=-vec2(cos(blade),sin(blade));
-    float len=dot(delta,axis);
-    float side=dot(delta,vec2(-axis.y,axis.x));
-    float bladeDist=abs(side)-mix(2.3,3.4,step(74.,len));
-    if(outside==0. && len>0. && len<383.)
-      scene=mix(scene,vec3(.003+.015*smoothstep(1.,3.,side)),1.-smoothstep(-.6,.6,bladeDist));
     // The cabin target contains premultiplied glass over transparent black.
     vec3 colour=room.rgb+scene*(1.-room.a);
     float ev=texture2D(history,vec2(.5)).r*2.-1.;

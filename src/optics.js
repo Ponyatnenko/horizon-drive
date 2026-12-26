@@ -1,4 +1,14 @@
-import { swept, impact } from './windshield.js'
+import {
+  swept,
+  impact,
+  paneWidth,
+  paneHeight,
+  pivotX,
+  pivotY,
+  innerRadius,
+  outerRadius,
+  restAngle,
+} from './windshield.js'
 import * as T from 'three'
 import { Lens } from './lens.js'
 import { clamp } from './road.js'
@@ -6,15 +16,14 @@ import { clamp } from './road.js'
 export class Optics {
   constructor(renderer, light) {
     const c = document.createElement('canvas')
-    c.width = 960
-    c.height = 540
+    c.width = paneWidth
+    c.height = paneHeight
     this.ctx = c.getContext('2d')
     const film = new T.CanvasTexture(c)
     film.generateMipmaps = false
     film.minFilter = T.LinearFilter
     this.u = {
       outside: { value: 0 },
-      pan: { value: 0 },
       blade: { value: 0 },
       speed: { value: 0 },
       film: { value: film },
@@ -27,7 +36,7 @@ export class Optics {
     this.reset()
   }
   reset() {
-    this.ctx.clearRect(0, 0, 960, 540)
+    this.ctx.clearRect(0, 0, paneWidth, paneHeight)
     this.drops = []
     this.repeat = false
     this.wash = 0
@@ -35,6 +44,7 @@ export class Optics {
     this.phase = 0
     this.wiping = false
     this.angle = 0
+    this.u.blade.value = restAngle
     this.u.film.value.needsUpdate = true
     this.lens.valid = false
   }
@@ -59,7 +69,7 @@ export class Optics {
       c.save()
       c.globalCompositeOperation = 'destination-out'
       c.fillStyle = id === 4 ? '#ffffff12' : '#ffffff04'
-      c.fillRect(0, 0, 960, 540)
+      c.fillRect(0, 0, paneWidth, paneHeight)
       c.restore()
       this.decay = 0
       changed = true
@@ -91,11 +101,11 @@ export class Optics {
       this.wash = Math.max(0, this.wash - dt)
       if (amount)
         for (let j = Math.random(); j < dt * 470; j++) {
-          const x = 485 + (Math.random() - 0.5) * 578
-          const y = 100 + Math.random() * 170
+          const x = pivotX + (Math.random() - 0.5) * 578
+          const y = pivotY - 238 + Math.random() * 170
           c.fillStyle = '#d3edff66'
           c.beginPath()
-          c.ellipse(x, y, 1 + Math.random() * 3, 3 + Math.random() * 7, (x - 485) * 0.0016, 0, 7)
+          c.ellipse(x, y, 1 + Math.random() * 3, 3 + Math.random() * 7, (x - pivotX) * 0.0016, 0, 7)
           c.fill()
           if (this.drops.length < 62) this.drops.push({ x, y, r: 2 + Math.random() * 3 })
           changed = true
@@ -116,10 +126,10 @@ export class Optics {
         d.x += dt * (Math.sin(d.y * 0.08) * 4 - car.v)
         changed = true
         if (
-          d.y > 355 ||
+          d.y > pivotY + 17 ||
           d.y < 0 ||
           d.x < 0 ||
-          d.x > 960 ||
+          d.x > paneWidth ||
           (this.wiping && swept(d.x, d.y, this.angle, next))
         ) {
           this.drops.splice(i, 1)
@@ -146,8 +156,8 @@ export class Optics {
     }
     if (amount)
       for (let k = Math.random(); k < dt * rate; k++) {
-        const x = Math.random() * 960,
-          y = Math.random() * 340
+        const x = Math.random() * paneWidth,
+          y = 60 + Math.random() * (pivotY - 58)
         const r = 0.65 + Math.random() ** 3 * 2.4
         if (id === 4 && r > 1.8 && this.drops.length < 62) {
           this.drops.push({ x, y, r })
@@ -171,17 +181,17 @@ export class Optics {
       this.phase = Math.min(1, this.phase + dt * 1.14)
 
       c.save()
-      c.translate(487, 338)
+      c.translate(pivotX, pivotY)
       c.globalCompositeOperation = 'destination-out'
-      c.lineWidth = 309
+      c.lineWidth = outerRadius - innerRadius
       c.strokeStyle = '#fffffffa'
       c.beginPath()
       c.arc(
         0,
         0,
-        229,
-        Math.PI + 0.09 + Math.min(next, this.angle),
-        Math.PI + 0.11 + Math.max(next, this.angle),
+        (outerRadius + innerRadius) / 2,
+        Math.PI + restAngle - 0.01 + Math.min(next, this.angle),
+        Math.PI + restAngle + 0.01 + Math.max(next, this.angle),
       )
       c.stroke()
       c.restore()
@@ -194,7 +204,7 @@ export class Optics {
       changed = true
     }
     if (changed) this.u.film.value.needsUpdate = true
-    this.u.blade.value = 0.1 + this.angle
+    this.u.blade.value = restAngle + this.angle
     this.u.speed.value = clamp(car.speed / 38)
     this.u.gain.value = amount
     this.u.mode.value = opt.lens

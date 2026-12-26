@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { RoadReflection, reflectionLayer } from '../src/reflections.js'
 import { crownGeometry, understory } from '../src/forest.js'
-import { swept, impact } from '../src/windshield.js'
+import { swept, impact, paneGeometry, pillar, pivotX, pivotY, paneWidth } from '../src/windshield.js'
 import { Road } from '../src/road.js'
 import { light } from '../src/light.js'
 import { Spray } from '../src/spray.js'
@@ -75,21 +75,51 @@ test('Crown mesh has depth and all roadside clusters regenerate identically in r
     assert.deepEqual(patches(road, -48), expected)
   }
 })
+test('The windscreen follows both pillars and its texture is continuous across the diagonal', () => {
+  const left = -0.57,
+    right = 1.095
+  const pane = paneGeometry(left, right)
+  const { position, uv } = pane.attributes
+  for (const [i, x] of [left, right].entries()) {
+    for (const [j, point] of pillar(x).entries()) {
+      const index = i + 2 * j
+      assert.ok(
+        new T.Vector3().fromBufferAttribute(position, index).distanceTo(new T.Vector3(...point)) < 1e-6,
+      )
+      assert.ok(Math.abs(left + (right - left) * uv.getX(index) - point[0]) < 1e-6)
+      assert.equal(uv.getY(index), j)
+    }
+  }
+  const mesh = new T.Mesh(pane)
+  const ray = new T.Raycaster()
+  ray.ray.origin.set(0, 1.23, 0)
+  // Look across the glass at the same height, to either side of the pillars.
+  for (const [x, visible] of [
+    [-0.8, false],
+    [-0.45, true],
+    [0.9, true],
+    [1.2, false],
+  ]) {
+    ray.ray.direction.set(x, 0, -0.628).normalize()
+    assert.equal(ray.intersectObject(mesh).length > 0, visible)
+  }
+})
 test('Front wheel splashes land on the appropriate side and wipers clear the same arc in reverse', () => {
   const e = { type: 'spray', wheel: 0, speed: 14, depth: 0.11 }
-  assert.ok(impact(e).x < 480)
-  assert.ok(impact({ ...e, wheel: 1 }).x > 480)
+  assert.ok(impact(e).x < paneWidth / 2)
+  assert.ok(impact({ ...e, wheel: 1 }).x > paneWidth / 2)
   assert.equal(impact({ ...e, wheel: 2 }), undefined)
   assert.equal(impact({ ...e, depth: 0.01 }), undefined)
   for (const [a, b] of [
     [0, 2.9],
     [2.9, 0],
   ]) {
-    assert.equal(swept(487, 110, a, b), true)
-    assert.equal(swept(487, 311, a, b), false)
+    assert.equal(swept(pivotX, pivotY - 228, a, b), true)
+    assert.equal(swept(pivotX, pivotY - 27, a, b), false)
+    assert.equal(swept(pivotX, pivotY - 392, a, b), false)
     assert.equal(swept(20, 50, a, b), false)
   }
-  assert.equal(swept(487, 110, 0, 0.8), false)
+  assert.equal(swept(pivotX, pivotY - 228, 0, 0.8), false)
 })
 test('Tire spray reuses its particle pool, pauses and expires', () => {
   const spray = new Spray(new T.Scene(), light())

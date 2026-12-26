@@ -24,7 +24,7 @@ const optics = new Optics(renderer, u),
   spray = new Spray(world.scene, u)
 const tracks = new Tracks(world.scene)
 const camera = new T.PerspectiveCamera(61, 1, 0.15, 520)
-const cabin = new Cabin(u),
+const cabin = new Cabin(u, optics.u),
   car = new Car(new Road()),
   audio = new AudioMix()
 let keys = {},
@@ -258,7 +258,6 @@ function render(dt) {
     camera.fov = clamp(40 + Math.max(0, 1.47 - camera.aspect) * 47 + car.speed * 0.32, 40, 100)
     camera.updateProjectionMatrix()
   }
-  optics.u.pan.value = pan
   u.chase.value = Number(exterior)
   world.reflections.draw(renderer, world, camera, car, dt)
   optics.draw(renderer, world, camera, dt)

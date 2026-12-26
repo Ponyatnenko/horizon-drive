@@ -1,3 +1,13 @@
+import {
+  paneGeometry,
+  pillar,
+  paneWidth,
+  paneHeight,
+  pivotX,
+  pivotY,
+  innerRadius,
+  outerRadius,
+} from './windshield.js'
 import * as T from 'three'
 import { tile } from './materials.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -6,7 +16,7 @@ import { clamp, damp } from './road.js'
 import { common } from './light.js'
 
 export class Cabin {
-  constructor(u) {
+  constructor(u, optics) {
     const scene = (this.scene = new T.Scene())
     this.camera = new T.PerspectiveCamera(61, 1, 0.018, 10)
     this.rear = new T.PerspectiveCamera(38, 3, 0.1, 520)
@@ -326,33 +336,84 @@ export class Cabin {
           side * 0.18
     }
     badge(0, -0.001, 0.041, 0.023, chrome, wheel)
-    // A tinted windshield with faint dust and reflected vent slats.
+    // Render deposits and the wiper only on the actual pane. The cabin depth
+    // buffer occludes them behind pillars, mirrors, instruments and trim.
     const glass = new T.ShaderMaterial({
-      uniforms: u,
+      uniforms: {
+        ...u,
+        forwardScene: bonnet.uniforms.forwardScene,
+        px: optics.px,
+        film: optics.film,
+        blade: optics.blade,
+        gain: optics.gain,
+        filmSize: { value: new T.Vector2(paneWidth, paneHeight) },
+        pivot: { value: new T.Vector2(pivotX, pivotY) },
+        sweep: { value: new T.Vector2(innerRadius, outerRadius) },
+      },
       transparent: true,
       depthWrite: false,
       vertexShader: `varying vec2 coord;
-        void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        void main(){
+          coord=uv;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          // Only shade open pixels of the cockpit. The roof overhang and
+          // inset rear-view mirror must occlude the pane at every head angle.
+          gl_Position.z=gl_Position.w;
+        }`,
       fragmentShader:
         common +
         `
         varying vec2 coord;
+        uniform vec2 px,filmSize,pivot,sweep;
+        uniform float blade,gain;
+        uniform sampler2D film,forwardScene;
         void main(){
+          vec2 point=vec2(coord.x,1.-coord.y)*filmSize;
+          vec2 delta=point-pivot;
+          vec2 axis=-vec2(cos(blade),sin(blade));
+          float len=dot(delta,axis);
+          float side=dot(delta,vec2(-axis.y,axis.x));
+          float bladeDist=abs(side)-mix(2.3,3.4,step(sweep.x,len));
+          float aa=max(.55,.55*fwidth(side));
+          float wiper=(1.-smoothstep(-aa,aa,bladeDist))*step(0.,len)*step(len,sweep.y);
           float y=coord.y;
           float frame=abs(coord.x-.5)*2.;
-          float dust=smoothstep(.94,1.,n(coord*vec2(1290.,540.)));
+          float dust=smoothstep(.94,1.,n(coord*vec2(1290.,540.)))*gain;
           float shade=.185*smoothstep(.56,.91,y)+.082*smoothstep(.68,.95,frame);
           float dash=.07*(1.-smoothstep(.045,.133,abs(.095-y)));
           float vent=smoothstep(.62,.67,cos(434.*y))*dash*(1.-smoothstep(.04,.09,abs(coord.x-.554)));
           vec3 tone=mix(vec3(.085,.18,.24),ambient,.32)+dust*.45;
-          gl_FragColor=vec4(radiance(tone),.014+shade+dash-vent+dust*.13);
+          float tint=.014+shade+dash-vent+dust*.13;
+          vec4 deposit=texture2D(film,coord);
+          float mask=min(.63,deposit.a)*gain;
+          if(region==0.&&quality>1.){
+            float edge=frame+.38*pow(abs(y-.5),1.4);
+            float grain=n(coord*vec2(1024.,512.));
+            float frost=n(coord*vec2(92.,61.));
+            float rim=smoothstep(.85,1.15,edge+grain*.105+frost*.2)*.44*gain;
+            deposit.rgb=mix(deposit.rgb,vec3(.72,.84,.95),rim/(rim+mask+.001));
+            mask=max(mask,rim);
+          }
+          vec2 slope=vec2(dFdx(mask),dFdy(mask));
+          vec3 behind=texture2D(forwardScene,gl_FragCoord.xy*px+slope*.017).rgb;
+          vec3 residue=sRGBTransferEOTF(deposit).rgb*(.14+.63*behind);
+          float lens=min(.58,length(slope)*.85);
+          float coverage=mask+(1.-mask)*lens;
+          vec3 dirt=residue*mask+behind*lens*(1.-mask)+max(0.,slope.y-slope.x)*(.045+behind*.52);
+          vec3 rubber=vec3(.003+.015*smoothstep(1.,3.,side));
+          float alpha=mix(coverage,1.,wiper);
+          vec3 lit=mix(dirt,rubber,wiper);
+          // Store premultiplied colour in the cabin target via normal blending.
+          alpha=tint+alpha*(1.-tint);
+          lit=radiance(tone)*tint+lit*(1.-tint);
+          gl_FragColor=vec4(lit/max(alpha,.001),alpha);
         }`,
     })
-    add(new T.PlaneGeometry(1.69, 0.91), glass, 0.257, 1.212, -0.667).rotation.x = 0.64
+    add(paneGeometry(leftDoor, rightDoor), glass, 0, 0, 0)
     // Windshield frame and door top.
     for (const side of [-1, 1]) {
       const x = side < 0 ? leftDoor : rightDoor
-      rod([x, 0.863, -0.91], [x * 0.86, 1.63, -0.32], 0.051, leather)
+      rod(...pillar(x), 0.051, leather)
       rod([x * 1.055, 0.863, -0.91], [x * 0.92, 1.63, -0.32], 0.028, black)
       box(x, 0.536, -0.25, 0.134, 0.772, 1.1, leather, 0.024)
       box(x, 0.927, -0.277, 0.043, 0.019, 1.16, black, 0.008)
