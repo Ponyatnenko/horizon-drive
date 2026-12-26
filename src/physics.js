@@ -19,6 +19,7 @@ export class Car {
       omega: 0,
       steer: 0,
       slide: 0,
+      wheelspin: 0,
       distance: 0,
       roll: 0,
       pitch: 0,
@@ -74,8 +75,14 @@ export class Car {
     const power = (this.reverse ? back : gas) && !brake
     this.braking = brake || hand ? 1 : 0
     this.throttle = damp(this.throttle, power ? 1 : 0, 10, dt)
-    this.steer = damp(this.steer, input, input ? 5.8 : 9, dt)
-    this.angle = this.steer * (0.46 / (1 + 0.012 * speed * speed) + 0.047)
+    // Keep fine control at speed, but leave enough lock to point the fronts
+    // along the actual travel direction. Only the driver can turn the wheel.
+    const frontDrift = atan2(this.v + this.omega * axles[0], Math.max(4, speed))
+    const counter = this.u > 0 && input * frontDrift > 0.04
+    this.steer = damp(this.steer, input, input ? (counter ? 9.4 : 6.4) : 9, dt)
+    const roadLock = 0.46 / (1 + 0.012 * speed * speed) + 0.047
+    const extra = this.u > 0 && this.steer * frontDrift > 0 ? Math.max(0, abs(frontDrift) - 0.025) : 0
+    this.angle = this.steer * Math.min(0.61, roadLock + extra * 0.89)
     this.slide = damp(this.slide, hand ? 1 : 0, hand ? 15 : 2.95, dt)
     const co = cos(this.yaw),
       si = sin(this.yaw)
@@ -84,16 +91,23 @@ export class Car {
       moment = 0,
       resist = 0,
       rear = 0,
+      spin = 0,
       off = 0,
       heave = 0,
       cross = 0,
       fore = 0
     const base = r.height(this.s)
     this.shift = Math.max(0, this.shift - dt)
+    const gearRatio = ratios[this.gear - 1]
+    const rearSlip = atan2(abs(this.v + this.omega * axles[1]), Math.max(4, speed))
+    const cornering = clamp((rearSlip - 0.03) / 0.14)
     const drive =
-      (this.reverse ? -3.5 : 6.1 / (1 + 0.032 * speed)) *
+      (this.reverse ? -3.5 : 7.85 / (1 + 0.03 * speed)) *
       this.throttle *
-      (1 - 0.82 * sin((Math.PI * this.shift) / 0.26))
+      (1 - 0.62 * sin((Math.PI * this.shift) / 0.26))
+    const handbrakeExit = clamp(this.slide * 3.6) * this.throttle
+    // Relax stability control briefly when the driver powers out of a handbrake turn.
+    const driveShare = 1 - this.assist * 0.28 * (1 - handbrakeExit)
     for (const [index, w] of this.wheels.entries()) {
       const { a, b } = w,
         front = a > 0
@@ -132,15 +146,28 @@ export class Car {
       w.spin = sign(w.spin) * Math.max(0, abs(w.spin) - stop * dt * 51)
       const slip = w.spin - forward
       w.slip = atan2(side, Math.max(3, abs(forward)))
-      const lock = front ? 0 : this.slide
-      const lat = -limit * tanh((13 * w.slip) / w.mu) * (1 - 0.86 * lock)
+      const rearLock = front ? 0 : this.slide
+      const lat = -limit * tanh((13 * w.slip) / w.mu) * (1 - 0.86 * rearLock)
       const longitudinal = slip / (dt * 52)
-      const budget = Math.sqrt(Math.max(0, limit ** 2 - lat ** 2 * 0.91))
+      // The driven axle shares available grip between thrust and cornering.
+      // A spinning wheel can spend more of the friction circle on propulsion.
+      const overrun = clamp((slip - 0.75) / 3.5)
+      const powering =
+        !front && !hand && !brake && !this.reverse ? this.throttle * driveShare * clamp(speed / 8) : 0
+      const grip = clamp((w.mu - 0.63) / 0.42)
+      const priority =
+        powering * (0.12 + 0.15 * overrun + 0.12 * cornering + grip * 0.38 * (1 - this.assist * 0.44))
+      const budget = Math.sqrt(Math.max(0, limit ** 2 - lat ** 2 * (0.91 - priority)))
       const pull = clamp(longitudinal, -budget, budget)
       const lateral = sign(lat) * Math.min(abs(lat), Math.sqrt(Math.max(0, limit ** 2 - pull ** 2)))
       w.spin = clamp(w.spin - pull * dt * 51, -53, 53)
-      // Torque converter and differential limit excess wheelspin.
-      w.spin = forward + clamp(w.spin - forward, -(brake || lock > 0.1 ? 55 : 5), 5)
+      // Let the driven wheels run ahead under load without holding the engine
+      // on its limiter for an entire gear on snow.
+      const headroom = Math.max(0, 6150 / gearRatio - forward)
+      const maxSpin =
+        front || this.reverse ? 5 : Math.min(headroom, 1.4 + speed * 0.11 + powering * 4.8 * cornering)
+      w.spin = forward + clamp(w.spin - forward, -(brake || rearLock > 0.1 ? 55 : 5), maxSpin)
+      if (!front && !brake && !hand && !this.reverse) spin += 0.5 * clamp((w.spin - forward - 1.5) / 6)
       w.rotation = (w.rotation - (dt * w.spin) / tyreRadius) % (2 * Math.PI)
       if (!front) rear += abs(w.spin) * 0.5
       const X = pull * C - lateral * S,
@@ -197,6 +224,7 @@ export class Car {
     }
     this.hitCooldown = Math.max(0, this.hitCooldown - dt)
     this.off = off
+    this.wheelspin = spin
     const slope = r.grade(this.s)
     const drag = 0.19 + 0.0012 * speed ** 2 + 0.33 * (1 - this.throttle) * clamp(speed / 4) + resist
     this.ax = fx - 9.81 * slope * co * clamp(speed) - sign(this.u) * Math.min(speed / dt, drag)
@@ -204,7 +232,10 @@ export class Car {
     this.omega += dt * (moment / this.inertia - 0.31 * this.omega)
     if (this.assist && !hand)
       this.omega +=
-        dt * this.assist * (2.5 * atan2(this.v, Math.max(speed, 3)) * sign(this.u) - 0.57 * this.omega)
+        dt *
+        this.assist *
+        (1 - 0.59 * handbrakeExit) *
+        (2.5 * atan2(this.v, Math.max(speed, 3)) * sign(this.u) - 0.57 * this.omega)
     this.omega = clamp(this.omega, -4, 4)
     this.u += (fx + this.omega * this.v - 9.81 * slope * co * clamp(speed)) * dt
     this.u = clamp(sign(this.u) * Math.max(0, abs(this.u) - dt * drag), -50, 50)
@@ -225,9 +256,14 @@ export class Car {
     this.roll += dt * this.rollRate
     this.pitch += dt * this.pitchRate
     this.heave += dt * this.lift
-    const rev = ratios[this.gear - 1] * rear
+    const rev = gearRatio * rear
     if (!this.shift && !this.reverse) {
-      const next = this.gear + (rev > 5650 && this.gear < 5 ? 1 : rev < 2190 && this.gear > 1 ? -1 : 0)
+      // Blend out wheelspin from the shift schedule as the rear starts sliding.
+      const rollingRPM = gearRatio * speed
+      const upshiftRPM = rollingRPM + (1 - cornering) * clamp(rev - rollingRPM, 0, 650)
+      const next =
+        this.gear +
+        (upshiftRPM > 5650 && this.gear < 5 ? 1 : rollingRPM < 2190 && this.gear > 1 && !hand ? -1 : 0)
       if (next !== this.gear) {
         this.gear = next
         this.shift = 0.26

@@ -90,7 +90,8 @@ export class AudioMix {
       gas = car.throttle,
       road = car.road
     const slideAngle = Math.max(...car.wheels.map((w) => Math.abs(w.slip || 0)))
-    const slip = clamp((slideAngle - 0.066) * 3.6 + car.slide) * clamp(speed * 5)
+    const spin = car.wheelspin * (road.id === 1 || road.id === 3 ? 0.75 : 0.26)
+    const slip = Math.max(spin, clamp((slideAngle - 0.066) * 3.6 + car.slide)) * clamp(speed * 5)
     set(this.engine.pitch, rev * (1 + 0.004 * Math.sin(13 * t)))
     set(this.engine.gain, 0.102 + 0.178 * gas + 0.105 * speed)
     set(this.engine.freq, 115 + rev * (3 + gas * 4.5))

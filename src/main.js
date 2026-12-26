@@ -38,10 +38,12 @@ const canvas = renderer.domElement
 let savedView = null
 let exterior = false,
   sedan,
+  chaseSlip = 0,
   orbit = 0.58,
   elevation = 0.28,
   distance = 6.25
 function view() {
+  chaseSlip = 0
   exterior = !exterior
   optics.lens.valid = false
   if (!sedan) sedan = new Sedan(world, u)
@@ -112,7 +114,7 @@ function restart() {
   t = 0
   if (sedan) sedan.next = 0
   sum = 0
-  look = 0
+  look = chaseSlip = 0
   keys = {}
   cabin.turn = 0
   cabin.nextMirror = 0
@@ -155,7 +157,7 @@ const ui = createUI({
     optics.lens.valid = false
     car.recover()
     spray.reset()
-    look = pan = cabin.nextMirror = cabin.lean = 0
+    look = chaseSlip = pan = cabin.nextMirror = cabin.lean = 0
   },
   play(opt, reset) {
     if (reset) {
@@ -240,7 +242,13 @@ function render(dt) {
     if (!ui.photo && car.speed > 1 && !drag)
       orbit = damp(orbit, Math.round(orbit / (2 * Math.PI)) * 2 * Math.PI, 1.6, dt)
     sedan.update(renderer, world, car, u, t, optics.u.blade.value)
-    const a = orbit - yaw
+    // Follow the travel direction through a slide so the body angle remains visible.
+    if (!ui.photo) {
+      const slip = Math.atan2(car.v, Math.max(4, car.u))
+      const follow = drag ? 0 : clamp((car.u - 2) / 6)
+      chaseSlip = damp(chaseSlip, follow * clamp(slip * 0.88, -0.55, 0.55), 6.5, dt)
+    }
+    const a = orbit - yaw - (ui.photo ? 0 : chaseSlip)
     const target = sedan.root.position
     const radius = distance * Math.cos(elevation)
     const x = target.x + Math.sin(a) * radius,
