@@ -1,3 +1,4 @@
+import { crownGeometry, crownVertex } from './forest.js'
 import { tile } from './materials.js'
 import { snagGeometry } from './snags.js'
 import { artwork } from './art.js'
@@ -122,7 +123,12 @@ export function objects(u) {
       vec2 mat=texture2D(arm,st).rg;
       vec3 tint=region==2.?vec3(1.8,2.,2.2):region==1.?vec3(.27,.22,.2):vec3(.86);
       vec3 c=sqrt(texture2D(wood,st).rgb*mat.r)*tint;
-      c*=ambient*.62+illuminate(p)+sunlight*max(dot(normal,sun),0.)*(1.-mat.g*.53);
+      if(region==2.){
+        float scars=smoothstep(.58,.76,fb(vec2(st.x*8.,st.y*16.))+.24*n(st*vec2(55.,220.)));
+        c=mix(vec3(.86,.82,.73)*(.69+.43*mat.r),vec3(.13,.092,.065),scars);
+      }
+      float shade=.26+.74*shadow(p);
+      c*=ambient*.62+illuminate(p)+sunlight*shade*max(dot(normal,sun),0.)*(1.-mat.g*.53);
       gl_FragColor=vec4(haze(c,p),1.);
     }`,
   })
@@ -203,7 +209,8 @@ export function objects(u) {
       vec2 range=region==0.?vec2(5.,407.):region==1.?vec2(421.,715.):region==2.?vec2(722.,1176.):vec2(1178.,1532.);
 
       bool evergreen=region==1. && base.b<.4;
-      if(evergreen)range=vec2(5.,407.);
+      bool cypress=region==3.&&base.b<.4;
+      if(evergreen||cypress)range=vec2(5.,407.);
       vec4 pix=texture2D(atlas,vec2(mix(range.x,range.y,st.x)/1536.,st.y));
       if(pix.a<.32)discard;
       #ifdef SUN_DEPTH
@@ -220,11 +227,16 @@ export function objects(u) {
         light*=.9+.1*lit;
       }
       if(region==1.)light*=.46;
+      if(region==2.&&st.y>.13){
+        float warmth=1.-smoothstep(.55,.99,base.g);
+        pix.rgb*=mix(vec3(1.02,1.04,.96),vec3(1.09,.42,.33),warmth);
+      }
       vec3 c=pix.rgb*base*light;
       if(region==4.){
         float leaf=dot(pix.rgb,vec3(.4,.5,.1));
         c=leaf*base*light*vec3(.38,.93,.24);
       }
+      if(cypress)c=vec3(.17,.29,.105)*light*(.35+.91*pix.g);
       if(evergreen){
         float needle=dot(pix.rgb,vec3(.28,.61,.11));
         c=vec3(.032,.023,.023)+pow(needle,2.)*light*vec3(.38,.16,.09);
@@ -294,7 +306,20 @@ export function objects(u) {
     v.addScaledVector(grad, -0.53).normalize()
     normal.setXYZ(i, v.x, v.y, v.z)
   }
+  const shell = crownGeometry()
+  const crown = (source) => [
+    shell,
+    new T.ShaderMaterial({
+      uniforms: source.uniforms,
+      vertexShader: crownVertex,
+      fragmentShader: source.fragmentShader,
+      side: T.DoubleSide,
+    }),
+  ]
   return {
+    crown: crown(tree),
+    broadleaf: crown(canopy),
+    branches: [snagGeometry(377), bark],
     snag: [snagGeometry(521), solid],
     broken: [snagGeometry(4534), solid],
     foliage: [plane, foliage],

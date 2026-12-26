@@ -103,6 +103,9 @@ export function groundMaterial(u) {
       common +
       /*glsl*/ `
     varying vec3 p,N; uniform sampler2D grains,albedoTex,normalTex,armTex,vergeColor,vergeNormal,vergeArm;
+    uniform sampler2D reflectionMap;
+    uniform mat4 reflectionVP;
+    uniform float reflectionOn;
     uniform float ready; varying vec3 state;
     vec3 dielectric(vec3 albedo,vec3 normal,vec3 V,float micro,float occlusion,float shade, vec3 local){
       vec3 H=normalize(V+sun);
@@ -234,7 +237,29 @@ export function groundMaterial(u) {
       float film=max(wet,ice*.61)*(1.-smoothstep(-.35,.2,edge));
       float fresnel=pow(1.-sat(dot(-viewDir,norm)),4.);
       vec3 sky=radiance(mix(air(refl),zenith,sat(refl.y*2.)));
-      c=mix(c,sky*(.22+.78*sh)+radiance(sunlight)*glare,film*(.16+.58*fresnel)*(.49+.51*smoothness));
+      vec3 reflected=sky*(.22+.78*sh)+radiance(sunlight)*glare;
+      float dampTar=region==1.?.12*smoothstep(.32,.74,dirt*.65+rough*.35)*(1.-smoothstep(-.45,.0,edge)):0.;
+      float surfaceFilm=max(film,dampTar);
+      if(reflectionOn>.5 && surfaceFilm>.005 && distance(eye,p)<65.){
+        vec4 clip=reflectionVP*vec4(p,1.);
+        vec2 uv=clip.xy/max(.08,clip.w)*.5+.5;
+        // Fine rain dimples break up the reflected canopy in the wettest spots.
+        vec2 ripple=vec2(0.);
+        if(region==4. && quality>2.){
+          vec2 grid=p.xz*2.6;
+          vec2 center=fract(grid)-.5;
+          float offset=hash(floor(grid));
+          float age=fract(clockT*1.24+offset);
+          float radius=length(center);
+          ripple=center*cos((radius-age*.45)*64.)*exp(-abs(radius-age*.45)*20.)*(1.-age)*step(.48,offset)*.024;
+        }
+        uv+=vec2(-norm.x,norm.z)*(.034+.04*micro)+ripple;
+        float inside=(1.-smoothstep(.4,.495,max(abs(uv.x-.5),abs(uv.y-.5))))*step(.08,clip.w);
+        float weight=inside*(1.-smoothstep(34.,65.,distance(eye,p)));
+        vec3 sampleRGB=texture2D(reflectionMap,clamp(uv,.002,.998)).rgb;
+        reflected=mix(reflected,sampleRGB,weight*.92);
+      }
+      c=mix(c,reflected,surfaceFilm*(.19+.66*fresnel)*(.57+.43*smoothness));
       c+=local*fresnel*(.022+.091*film+.037*tracks);
       // Local luminaires form broken, elongated reflections on the wet road.
       if(quality>1. && tod!=0. && region!=2.){

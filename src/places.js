@@ -34,12 +34,43 @@ export function scenery(u) {
       adv.x+=1.3*(plume-.5)+h*1.35;
       float fuel=.6*fb(adv*vec2(2.6,.89))+.26*fb(adv*5.1)+.14*plume;
       float mask=(1.-smoothstep(.16,.5,abs(coord.x-.5)))*smoothstep(.0,.13,h+(plume-.5)*.11);
-      float heat=smoothstep(.16,.74,fuel+.19-h*.75)*mask;
+      float tongue=fb(adv*vec2(3.2,.38)+plume*2.);
+      float heat=smoothstep(.16,.74,fuel+.19-h*.75+(tongue-.5)*.42)*mask;
+      heat*=1.-smoothstep(.77,1.,h);
       vec3 c=vec3(1.13,.16,.012)*smoothstep(.05,.52,heat)
         +vec3(.6,.56,.11)*smoothstep(.47,.89,heat)+vec3(.1,.28,.46)*smoothstep(.86,1.,heat);
       c+=vec3(.36,.044,.006)*plume*mask*(1.-h);
       gl_FragColor=vec4(radiance(c)*vec3(1.,1.34,1.15),exp(-distance(cameraPosition,p)*.021));
     }`,
+  })
+  const smoke = new T.ShaderMaterial({
+    uniforms: u,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+    vertexShader: fire.vertexShader,
+    fragmentShader:
+      common +
+      /*glsl*/ `
+      varying vec3 p; varying vec2 coord;
+      void main(){
+        vec2 uv=coord;
+        float h=uv.y;
+        float phase=p.z*.12+p.x*.032;
+        vec2 drift=vec2(phase+.16*clockT,p.y*.15-clockT*.24);
+        float swirl=fb(drift+fb(drift*1.6));
+        float lateral=uv.x-.5+(.19-h*.4)*sin(phase*.74)+.18*(swirl-.5);
+        float cloud=fb(vec2(lateral*5.,h*4.-clockT*.45)+1.7*swirl+phase);
+        float edge=1.-smoothstep(.0,.49,min(1.,abs(uv.x-.5)));
+        float core=1.-smoothstep(.035,.12+.36*h,abs(lateral));
+        float feather=smoothstep(.0,.18,h)*(1.-smoothstep(.59,1.,h));
+        float d=distance(p,cameraPosition);
+        float alpha=core*edge*feather*smoothstep(.16,.73,cloud)*smoothstep(3.,14.,d)*exp(-.011*d);
+        vec3 soot=mix(vec3(.055,.044,.049),mist*.55,swirl);
+        vec3 hot=vec3(.75,.174,.032)*exp(-5.*h)*(.42+swirl);
+        gl_FragColor=vec4(radiance(soot+hot),.67*alpha);
+      }`,
   })
   const hut = new T.ShaderMaterial({
     uniforms: { ...u, atlas: { value: houseTex } },
@@ -70,6 +101,7 @@ export function scenery(u) {
   return {
     hut: [new T.BoxGeometry(), hut],
     fire: [new T.PlaneGeometry(), fire],
+    smoke: [new T.PlaneGeometry(), smoke],
     hay: [new T.CapsuleGeometry(0.5, 0.8, 4, 10), hut],
     wheel: [new T.TorusGeometry(0.435, 0.065, 5, 20), hut],
   }
@@ -82,6 +114,7 @@ export function burned(s, r, b, rand, side) {
     const h = 2.8 + rand() ** 2 * 8.5,
       y = r.y(station, x)
     b.fire.add(x, y + h * 0.39, -station, 5 + rand() * 9, h, 1, 0xffffff)
+    if (i % 3 === 0) b.smoke.add(x, y + h * 1.45, -station, 9 + h * 1.37, h * 2.66, 1, 0xffffff)
     b.glow.add(x, y + h * 0.36, -station, 16, 11, 1, 0xb22703)
   }
 }
@@ -165,6 +198,45 @@ export function village(start, r, b, rand, side, shadows, solid) {
     }
     b.box.add(x + 1.2, y + 5.1, z + 0.8, 0.66, 1.76, 0.66, 0x886553)
     b.box.add(x + 1.2, y + 6, z + 0.8, 0.76, 0.16, 0.76, 0x593e32)
+    // Keep the porch, projecting beams and attached bay in the house frame.
+    const variant = Math.abs(Math.floor(start / 48) + Number(side < 0)) % 3
+    const attach = (dx, dy, dz, w, h, d, tint, tilt = 0, roll = 0) => {
+      b.box.add(
+        x - side * dx * Math.cos(a) + dz * Math.sin(a),
+        y + dy,
+        z + side * dx * Math.sin(a) + dz * Math.cos(a),
+        w,
+        h,
+        d,
+        tint,
+        a,
+        tilt,
+        roll * side,
+      )
+    }
+    for (const j of [-1, 1]) {
+      attach(3.49, 1.62, j * (d * 0.5 - 0.16), 0.19, 2.89, 0.24, 0x624127)
+      attach(3.86, 2.89, j * (d * 0.5 + 0.18), 0.19, 0.34, 0.2, 0x573525)
+    }
+    attach(3.91, 2.81, 0, 0.15, 0.18, d + 0.95, 0x916036)
+    if (variant === 0) {
+      attach(4.16, 0.27, 0, 1.55, 0.42, 2.32, 0x6a4229)
+      attach(4.99, 0.11, 0, 0.32, 0.23, 2.31, 0x95643f)
+      attach(4.14, 2.41, 0, 1.97, 0.14, 2.85, 0x583720, 0, 0.2)
+      attach(3.47, 1.36, 0, 0.13, 2.13, 1.16, 0x3a2717)
+      for (const j of [-1, 1]) {
+        attach(4.69, 1.39, j * 0.98, 0.105, 2.05, 0.105, 0xb5814b)
+        attach(4.21, 1.04, j * 0.98, 1.37, 0.103, 0.14, 0xa57749)
+      }
+    } else if (variant === 1) {
+      attach(1.3, 0.96, d * 0.5 + 1.13, 3.95, 2.84, 2.36, 0x694732)
+      attach(1.26, 2.63, d * 0.5 + 1.05, 4.67, 0.19, 3.14, 0x412a1a, 0, 0.19)
+      for (let j = 0; j < 7; j++)
+        attach(3.31, 1.27, d * 0.5 + 0.23 + j * 0.31, 0.08, 2.26, 0.24, j % 2 ? 0x865939 : 0x986744)
+    } else {
+      for (let j = -2; j <= 2; j++) attach(3.65, 2.91, j * 1.73, 0.89, 0.16, 0.16, 0x693d21)
+      attach(3.66, 0.57, 0, 0.46, 0.33, d + 0.35, 0x8e5a33)
+    }
     shadows.push([x, s, 6, 9])
     const [fx, fy, fz] = place(6.6, s)
     // Keep the fence on the verge of a bending road.
@@ -218,10 +290,37 @@ export function roadside(start, r, b, solid, shadows) {
     z = -s
   const coast = r.id === 3,
     fire = r.id === 1
+  const variant = Math.abs(Math.floor(start / (48 * 7))) % 3
   const width = coast ? 6.8 : 4.7
   solid(x, s, width * 0.49, coast ? 'rock' : 'wood')
   shadows.push([x, s, 4, width])
-  const wall = coast ? 0xefd6ae : fire ? 0x45362f : 0x8a653b
+  const wall = coast
+    ? [0xefd6ae, 0xdeb690, 0xf0ebd9][variant]
+    : fire
+      ? 0x45362f
+      : [0x8a653b, 0x64442b, 0x784034][variant]
+  if (coast) {
+    // Cantilevered sea-facing terrace and, on larger lots, a set-back upper floor.
+    b.box.add(x - width * 0.5 - 0.77, y + 0.21, z, 1.84, 0.19, 6.63, 0xe3cfb9)
+    for (let i = -3; i <= 3; i++)
+      b.box.add(x - width * 0.5 - 1.6, y + 0.79, z + i, 0.048, 1.06, 0.048, 0x403b37)
+    b.box.add(x - width * 0.5 - 1.6, y + 1.31, z, 0.07, 0.066, 6.1, 0x433931)
+    if (variant !== 2) {
+      b.box.add(x + 0.42, y + 4.62, z + 0.56, width - 0.94, 2.84, 4.67, wall)
+      b.box.add(x + 0.42, y + 6.03, z + 0.56, width - 0.19, 0.24, 5.25, 0xffffff)
+      for (const dz of [-0.52, 1.56])
+        b.box.add(x - width * 0.5 + 0.84, y + 4.62, z + dz, 0.18, 1.75, 1.91, 0x455463)
+    }
+  } else {
+    const edge = x - width * 0.5
+    b.box.add(edge - 0.78, y + 0.28, z, 1.75, 0.19, 6.65, 0x614633)
+    for (const j of [-1, 0, 1]) {
+      b.box.add(edge - 1.47, y + 1.47, z + 2.94 * j, 0.14, 2.52, 0.14, wall)
+      if (r.id === 4) b.trunk.add(edge - 1.47, y - 0.28, z + 2.94 * j, 0.36, 1.13, 0.36, 0x44352a)
+    }
+    b.box.add(edge - 0.87, y + 2.73, z, 2.04, 0.14, 6.8, r.id === 0 ? 0xe2edfa : 0x533e2a, 0, 0, 0.15)
+    if (variant !== 1) b.box.add(x + 0.62, y + 4.21, z + 1.56, 0.46, 2.09, 0.51, 0x6b4938)
+  }
   b.box.add(x, y + 0.83, z, width, 4.6, 6.2, wall)
   b.box.add(x, y + 3.18, z, width + 1, 0.29, 7, coast ? 0xede5db : 0x443529)
   if (!coast)

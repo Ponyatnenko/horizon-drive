@@ -1,3 +1,5 @@
+import { understory } from './forest.js'
+import { RoadReflection, reflectionLayer } from './reflections.js'
 import { SunDepth } from './sun-depth.js'
 import { RoadMaps } from './materials.js'
 import { artwork } from './art.js'
@@ -13,7 +15,10 @@ export class World {
   constructor(u) {
     this.u = u
     this.scene = new T.Scene()
-    this.scene.add(sky(u, artwork('routes')))
+    const backdrop = sky(u, artwork('routes'))
+    backdrop.layers.enable(reflectionLayer)
+    this.scene.add(backdrop)
+    this.reflections = new RoadReflection(u)
     this.silhouettes = new Map()
     this.maps = new RoadMaps(u)
     this.types = { ...objects(u), ...scenery(u) }
@@ -74,6 +79,8 @@ export class World {
       for (let s = start; s < start + 48; s += 0.42) solid(r.x(s) - r.width - 0.31, s, 0.065, 'rail')
     if (r.id === 3) coastal(start, r, b)
     for (const side of [-1, 1]) {
+      const variation = random(start * 71 + side * 233 + 415)
+      understory(start, r, b, side)
       if (r.id === 1) burned(start, r, b, rand, side)
       if (r.id === 2) village(start, r, b, rand, side, shadows, solid)
       const total = r.profile.count
@@ -91,7 +98,8 @@ export class World {
         const x = r.x(s) + side * (r.width + d)
         const h = r.profile.height + rand() * r.profile.range
         const pine = r.id === 1 && j % 3 === 1
-        const w = h * (pine ? 0.34 : r.profile.crown) * (0.74 + rand() * 0.45)
+        const cypress = r.id === 3 && side > 0 && j % 3 === 1
+        const w = h * (cypress ? 0.135 : pine ? 0.34 : r.profile.crown) * (0.74 + rand() * 0.45)
         const y = r.y(s, x) - 0.22
         solid(x, s, h * 0.013, 'wood')
         const shade = 0.64 + rand() * 0.36
@@ -108,7 +116,29 @@ export class World {
           continue
         }
         if (d < 12 && r.id !== 3) {
-          b.trunk.add(x, y + h * 0.157, -s, h * 0.027, h * 0.36, h * 0.027, r.id === 2 ? 0xc3b8a5 : 0x38291e)
+          b.branches.add(
+            x,
+            y,
+            -s,
+            h * 0.61,
+            h * (r.id === 4 ? 0.77 : 0.69),
+            h * 0.61,
+            0x432921,
+            variation() * 6,
+          )
+          b.trunk.add(x, y + h * 0.157, -s, h * 0.027, h * 0.36, h * 0.027, 0x38291e)
+        }
+        if (d < 17 && (r.id !== 1 || pine) && (r.id !== 3 || cypress)) {
+          const tropical = r.id === 4 && j % 7 !== 0
+          const color = tropical
+            ? new T.Color(shade, 1, j % 2 ? 0.01 : 0.12)
+            : new T.Color(
+                shade,
+                shade * (r.id === 2 ? 0.55 + 0.45 * variation() : 1),
+                pine || cypress ? 0.05 : shade,
+              )
+          const shell = tropical ? b.broadleaf : b.crown
+          shell.add(x, y + h * 0.5, -s, w * (0.96 + 0.22 * variation()), h, w, color, variation() * Math.PI)
         }
         if (r.id === 4 && j % 7 !== 0) {
           b.canopy.add(
@@ -131,7 +161,7 @@ export class World {
           w,
           h,
           1,
-          new T.Color(shade, shade * (r.id === 2 ? 0.55 + rand() * 0.45 : 1), pine ? 0.05 : shade),
+          new T.Color(shade, shade * (r.id === 2 ? 0.55 + rand() * 0.45 : 1), pine || cypress ? 0.05 : shade),
           rand() > 0.5 ? 0 : Math.PI,
         )
         shadows.push([x, s, h, w])
@@ -226,6 +256,8 @@ export class World {
     for (const [kind, batch] of Object.entries(b)) {
       const m = batch.mesh()
       if (m) {
+        m.userData.near = ['crown', 'broadleaf', 'branches'].includes(kind)
+        m.layers.enable(reflectionLayer)
         if (!m.material.transparent && kind !== 'foliage') m.layers.enable(1)
         group.add(m)
       }
@@ -306,6 +338,11 @@ export class World {
     const behind = Math.cos(car.yaw) < 0.3 ? range : 4
     for (const i of this.parts.keys()) if (i < n - behind || i > n + ahead) this.remove(i)
     for (let i = n - behind; i <= n + ahead; i++) if (!this.parts.has(i)) this.generate(i, car.road)
+    for (const [i, part] of this.parts)
+      for (const item of part.children) {
+        if (item.userData.near)
+          item.visible = quality >= 2 && Math.abs((i + 0.5) * span - car.s) < (quality === 3 ? 102 : 83)
+      }
     const lamps = this.u.street.value
     let count = 0,
       warmth = 0

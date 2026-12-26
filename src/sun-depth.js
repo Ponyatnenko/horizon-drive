@@ -9,7 +9,7 @@ export class SunDepth {
     this.camera.layers.set(1)
     this.solid = new T.MeshBasicMaterial({ side: T.DoubleSide, colorWrite: false })
     this.leaves = new Map()
-    for (const [, material] of [types.tree, types.canopy]) {
+    for (const [, material] of [types.tree, types.canopy, types.crown, types.broadleaf].filter(Boolean)) {
       this.leaves.set(
         material,
         new T.ShaderMaterial({
