@@ -10,7 +10,8 @@ export class Cabin {
     this.camera = new T.PerspectiveCamera(61, 1, 0.018, 10)
     this.rear = new T.PerspectiveCamera(38, 3, 0.1, 520)
     this.target = new T.WebGLRenderTarget(480, 160)
-    this.target.texture.colorSpace = T.NoColorSpace
+    this.sides = [new T.WebGLRenderTarget(240, 135), new T.WebGLRenderTarget(240, 135)]
+    this.turn = 0
     this.nextMirror = 0
     this.lean = 0
     const lamp = (this.light = new T.HemisphereLight(0xffeddf, 0x535460, 1.8))
@@ -23,6 +24,8 @@ export class Cabin {
       rubber = mat(0x17181c),
       black = mat(0x08090a),
       chrome = mat(0xb7b6b5, null, 0xffffff)
+    leather.bumpMap = leather.map
+    leather.bumpScale = 0.00048
     const wood = mat(0xffffff, trim(true), 0x6a4830)
     const add = (g, m, x, y, z, parent = scene) => {
       const mesh = new T.Mesh(g, m)
@@ -40,20 +43,28 @@ export class Cabin {
       mesh.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), q.sub(p).normalize())
       return mesh
     }
-    function star(x, y, z, r, m, parent) {
-      add(new T.TorusGeometry(r, r * 0.067, 6, 48), m, x, y, z, parent)
-      for (let i = 0; i < 3; i++) {
-        const a = (i * Math.PI * 2) / 3
-        const part = add(
-          new T.ConeGeometry(r * 0.112, r * 1.1, 5),
-          m,
-          x - Math.sin(a) * r * 0.45,
-          y + Math.cos(a) * r * 0.45,
-          z,
-          parent,
-        )
-        part.rotation.z = a
+    // The two peaks and the sun follow the project's own menu mark.
+    function badge(x, y, z, r, m, parent) {
+      const peak = [
+        [-0.96, -0.44],
+        [-0.35, 0.43],
+        [0.06, -0.1],
+        [0.31, 0.22],
+        [0.96, -0.44],
+      ]
+      for (let i = 1; i < peak.length; i++) {
+        const pos = ([a, b]) => [x + r * a, y + r * b, z]
+        rod(pos(peak[i - 1]), pos(peak[i]), 0.072 * r, m, parent)
       }
+      rod([x - r, y - 0.44 * r, z], [x + r, y - 0.44 * r, z], 0.066 * r, m, parent)
+      add(
+        new T.CircleGeometry(0.293 * r, 32),
+        mat(0xf3af53),
+        x + r * 0.265,
+        y + r * 0.386,
+        z - 0.0005,
+        parent,
+      )
     }
     // Bonnet, raised creases, ornament and single-arm wiper.
     const bonnet = new T.ShaderMaterial({
@@ -93,10 +104,9 @@ export class Cabin {
       grid.setXYZ(i, x, crown + crease, z)
     }
     add(hood, bonnet, 0.33, 0, 0)
-    star(0.33, 0.831, -2.36, 0.033, chrome)
+    badge(0.33, 0.831, -2.36, 0.033, chrome)
     box(0.33, 0.796, -2.36, 0.042, 0.022, 0.04, chrome)
-    rod([-0.57, 0.928, -1.052], [0.29, 0.925, -1.045], 0.008, black)
-    rod([0.32, 0.921, -0.977], [-0.12, 0.929, -1.048], 0.012, rubber)
+
     // Dashboard and vents.
     box(0.29, 0.777, -0.825, 2.52, 0.328, 0.476, leather, 0.056)
     box(0.32, 0.793, -0.583, 2.54, 0.106, 0.067, wood, 0.008)
@@ -132,6 +142,7 @@ export class Cabin {
     const dx = -0.073
     box(dx, 0.935, -0.669, 0.456, 0.247, 0.242, leather, 0.093)
     box(dx, 0.94, -0.577, 0.412, 0.192, 0.088, black, 0.044)
+    this.dials = []
     this.needles = []
     for (const [type, shift, r] of [
       [0, 0, 0.068],
@@ -141,7 +152,10 @@ export class Cabin {
       const x = dx + shift,
         y = 0.957,
         z = -0.528
-      add(new T.CircleGeometry(r, 64), basic(0xffffff, gauge(type)), x, y, z)
+      const face = basic(0xffffff, gauge(type))
+      this.dials.push(face)
+      add(new T.CircleGeometry(r, 64), face, x, y, z)
+      add(new T.TorusGeometry(r + 0.001, 0.0017, 8, 64), mat(0x655f55), x, y, z)
       if (type === 2) continue
       const pivot = new T.Group()
       scene.add(pivot)
@@ -163,6 +177,16 @@ export class Cabin {
     const wheel = (this.wheel = new T.Group())
     column.add(wheel)
     add(new T.TorusGeometry(0.179, 0.0168, 20, 104), leather, 0, 0, 0, wheel)
+    const seam = new T.InstancedMesh(new T.BoxGeometry(0.0015, 0.004, 0.0016), mat(0x645345), 152)
+    const stitch = new T.Object3D()
+    for (let i = 0; i < 152; i++) {
+      const a = (i * Math.PI) / 76
+      stitch.position.set(0.171 * Math.cos(a), 0.171 * Math.sin(a), 0.0145)
+      stitch.rotation.z = a + 0.32
+      stitch.updateMatrix()
+      seam.setMatrixAt(i, stitch.matrix)
+    }
+    wheel.add(seam)
     for (const side of [-1, 1]) {
       box(side * 0.122, -0.004, 0, 0.113, 0.048, 0.03, leather, 0.013, wheel).rotation.z = 0.18 * side
       box(side * 0.079, -0.102, 0, 0.042, 0.126, 0.032, leather, 0.012, wheel).rotation.z = side * 0.51
@@ -181,7 +205,7 @@ export class Cabin {
     }
     pad(leather, 1.08, 0.009)
     pad(rubber, 0.99, 0.015)
-    star(0, 0.001, 0.041, 0.023, chrome, wheel)
+    badge(0, 0.001, 0.041, 0.023, chrome, wheel)
     // A tinted windshield with faint dust and reflected vent slats.
     const glass = new T.ShaderMaterial({
       uniforms: u,
@@ -225,7 +249,7 @@ export class Cabin {
       parent.position.set(x, y, z)
       parent.rotation.y = ang
       box(0, 0, 0, w + 0.022, h + 0.023, 0.042, rubber, 0.016, parent)
-      const map = this.target.texture
+      const map = (ang === 0 ? this.target : this.sides[ang > 0 ? 0 : 1]).texture
       // Stretch a triangle fan over the rounded glass. Keep the UVs planar.
       const geo = new T.CircleGeometry(1, 64, Math.PI / 64)
       const { position, uv } = geo.attributes
@@ -237,7 +261,7 @@ export class Cabin {
         const y = Math.sign(dy) * (h / 2 - radius) + radius * dy
         position.setXY(i, x, y)
         const s = x / w + 0.5
-        uv.setXY(i, ang === 0 ? 1 - s : (ang > 0 ? 1 : 0.52) - 0.52 * s, y / h + 0.5)
+        uv.setXY(i, 1 - s, y / h + 0.5)
       }
       const m = basic(0xb9c9d6, map)
       m.onBeforeCompile = (shader) => {
@@ -253,11 +277,33 @@ export class Cabin {
   draw(renderer, world, camera, car, u, dt, quality, shake, pan) {
     const { camera: cam, rear } = this
     if (u.clockT.value >= this.nextMirror) {
-      this.nextMirror = u.clockT.value + 1 / [10, 18, 30][quality]
+      this.nextMirror = u.clockT.value + 1 / [10, 18, 30, 40][quality]
+      const grade = car.road.grade(car.s) * Math.cos(car.yaw) + car.pitch
+      rear.aspect = 3
+      rear.updateProjectionMatrix()
       rear.position.copy(camera.position)
-      rear.rotation.set(-Math.atan(car.road.grade(car.s)) - 0.05, Math.PI - car.yaw, 0, 'YXZ')
+      rear.rotation.set(-Math.atan(grade) - 0.05, Math.PI - car.yaw, -car.roll, 'YXZ')
       renderer.setRenderTarget(this.target)
       renderer.render(world.scene, rear)
+      // Stagger side views, updating both immediately after a reset.
+      const first = this.turn === 0
+      for (let j = 0; j < 2; j++) {
+        if (!first && j !== this.turn % 2) continue
+        const side = j === 0 ? -1 : 1,
+          target = this.sides[j]
+        const width = [144, 216, 304, 432][quality]
+        target.setSize(width, (width * 9) / 16)
+        rear.aspect = 16 / 9
+        rear.updateProjectionMatrix()
+        rear.position.copy(camera.position)
+        rear.position.x += side * 0.94 * Math.cos(car.yaw)
+        rear.position.z += side * 0.94 * Math.sin(car.yaw)
+        rear.position.y -= 0.18
+        rear.rotation.set(-Math.atan(grade) - 0.092, Math.PI - car.yaw + side * 0.31, -car.roll, 'YXZ')
+        renderer.setRenderTarget(target)
+        renderer.render(world.scene, rear)
+      }
+      this.turn++
       renderer.setRenderTarget(null)
     }
     this.lean = damp(this.lean, car.roll * shake, 5, dt)
@@ -266,13 +312,30 @@ export class Cabin {
     cam.aspect = camera.aspect
     cam.fov = camera.fov
     cam.updateProjectionMatrix()
-    this.wheel.rotation.z = -car.steer * 2.02
+    const mirrorWidth = [300, 480, 660, 864][quality]
+    if (this.target.width !== mirrorWidth) {
+      this.target.setSize(mirrorWidth, mirrorWidth / 3)
+      this.nextMirror = 0
+    }
+    this.wheel.rotation.z = -car.angle * 14.2
     this.needles[0].rotation.z = 2.29 - (4.58 * car.speed * 3.6) / 240
     this.needles[1].rotation.z = 2.29 - (4.58 * car.rpm) / 7000
     this.indicator.visible = !!u.beams.value
     this.light.intensity = [2.6, 1.6, 0.48][u.tod.value]
-    this.rim.position.copy(u.sun.value)
-    this.rim.intensity = [2.8, 1.5, 0.4][u.tod.value]
+    const flame =
+      car.road.id === 1
+        ? 0.6 + 0.27 * Math.sin(car.s * 0.36 + u.clockT.value * 3.1) + 0.1 * Math.sin(13 * u.clockT.value)
+        : 0
+    const warm =
+      u.tod.value !== 0 && car.road.id === 0
+        ? Math.exp(-0.025 * (car.s - 21 - 24 * Math.round((car.s - 21) / 24)) ** 2)
+        : 0
+    this.light.color.setRGB(1, 0.85 - 0.48 * flame - 0.4 * warm, 0.74 - 0.57 * flame - 0.39 * warm)
+    this.light.intensity += 1.4 * warm + 1.13 * flame
+    for (const m of this.dials)
+      m.color.set(u.tod.value === 2 ? 0xffab68 : u.beams.value ? 0xffddb2 : 0xffffff)
+    this.rim.position.copy(u.sun.value).applyAxisAngle(this.scene.up, car.yaw)
+    this.rim.intensity = [2.8, 1.5, 0.4][u.tod.value] * (1 - u.shade.value * 0.62)
     this.rim.color.setRGB(...u.sunlight.value.toArray())
     renderer.autoClear = false
     renderer.clearDepth()

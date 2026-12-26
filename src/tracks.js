@@ -37,7 +37,7 @@ export class Tracks {
     const { x, s, yaw, road } = car,
       cs = Math.cos(yaw),
       sn = Math.sin(yaw)
-    const dirt = road.id === 0 || road.id === 2
+    const dirt = road.id === 0 || road.id === 2 || road.id === 4 || car.off > 0.15
     const slipping = clamp(car.slide + Math.abs(car.v) * 0.25)
     if (!dirt && slipping < 0.38) {
       this.previous = null

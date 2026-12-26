@@ -7,7 +7,16 @@ const data = [
   ['Леса Канады', 'Британская Колумбия, Канада', 'Асфальт', 'fire', [38, 34, 27]],
   ['Русская осень', 'Тверская область, Россия', 'Грунт', 'leaf', [14, 9, 5]],
   ['Калифорния', 'Малибу, США', 'Асфальт', 'sun', [29, 24, 17]],
+  ['Джунгли', 'Монтеверде, Коста-Рика', 'Мокрый грунт', 'leaf', [26, 23, 19]],
 ]
+const levels = {
+  motor: 'Двигатель',
+  road: 'Шины и дорога',
+  wind: 'Ветер',
+  environment: 'Окружение',
+  impact: 'Столкновения',
+  glass: 'Эффекты стекла',
+}
 const times = ['День', 'Вечер', 'Ночь']
 const help = [
   ['Газ', 'W', '↑'],
@@ -15,13 +24,14 @@ const help = [
   ['Руль', 'A D', '← →'],
   ['Ручник', 'Space'],
   ['Фары', 'L'],
+  ['Дворник', 'V'],
   ['Сменить освещение', 'T'],
   ['Начать заново', 'R'],
   ['Скрыть интерфейс', 'H'],
   ['Осмотреться', 'Потянуть мышью'],
   ['Звук', 'M'],
   ['Полный экран', 'F'],
-  ['Пауза и выбор маршрута', 'Esc'],
+  ['Пауза', 'Esc'],
 ]
 const $ = (id) => document.getElementById(id)
 const btn = (id, icon, label, show = false) =>
@@ -49,7 +59,7 @@ export function createUI(actions) {
       </section>
     </main>
     <div id="hud" hidden>
-      <div id="driveTools">${btn('pause', 'pause', 'Пауза')}${btn('lamp', 'lights', 'Фары')}</div>
+      <div id="driveTools">${btn('pause', 'pause', 'Пауза')}${btn('lamp', 'lights', 'Фары')}${btn('wipe', 'wipe', 'Дворник · V')}</div>
       <div id="speed"><small id="gear"></small><strong id="kmh">0</strong><span>км/ч</span></div>
       <div id="touch">
         <div><button data-code="KeyA" aria-label="Влево">${svg('left')}</button><button data-code="KeyD" aria-label="Вправо">${svg('next')}</button></div>
@@ -57,6 +67,15 @@ export function createUI(actions) {
       </div>
     </div>
     <div id="notice" role="status"></div>
+    <dialog id="paused" aria-labelledby="pauseHeading">
+      <small id="journey"></small><h2 id="pauseHeading">Пауза</h2>
+      <button id="resume">Продолжить ${svg('right')}</button>
+      <button id="adjust">Настройки ${svg('settings')}</button>
+      <button id="keys">Управление ${svg('keyboard')}</button>
+      <button id="again">Начать заново ${svg('refresh')}</button>
+      <button id="rescue">Эвакуация ${svg('road')}</button>
+      <button id="home">В главное меню ${svg('left')}</button>
+    </dialog>
     <dialog id="modal">
       <div class="heading"><h2 id="modalTitle"></h2>${btn('close', 'close', 'Закрыть')}</div>
       <section id="controls">
@@ -65,10 +84,20 @@ export function createUI(actions) {
       </section>
       <section id="options">
         <h3>Качество графики</h3>
-        <div id="graphics">${['Низкое', 'Среднее', 'Высокое'].map((s, i) => choice(i, s)).join('')}</div>
+        <div id="graphics">${['Низкое', 'Среднее', 'Высокое', 'Ultra'].map((s, i) => choice(i, s)).join('')}</div>
         <p>Влияет на разрешение, дальность прорисовки и частоту обновления зеркал.</p>
+        <label for="assist">Стабилизация</label>
+        <select id="assist"><option>Ралли · выключена</option><option>Слабая</option><option>Комфорт · обычная</option></select>
+        <label for="lens">Оптика</label>
+        <select id="lens"><option>Чистая</option><option>Старое ралли</option><option>Bodycam</option></select>
         <label for="volume">Громкость</label>
         <input id="volume" type="range" min="0" max="100">
+        ${Object.entries(levels)
+          .map(
+            ([id, name]) =>
+              `<label for="${id}">${name}</label><input type="range" id="${id}" min="0" max="100">`,
+          )
+          .join('')}
         <label for="shake">Движение камеры</label>
         <input id="shake" type="range" min="0" max="100">
       </section>
@@ -80,6 +109,14 @@ export function createUI(actions) {
     time: 1,
     quality: 1,
     volume: 65,
+    assist: 2,
+    lens: 0,
+    glass: 74,
+    motor: 100,
+    wind: 64,
+    environment: 82,
+    road: 80,
+    impact: 80,
     shake: 80,
     muted: false,
     playing: false,
@@ -89,9 +126,9 @@ export function createUI(actions) {
     Object.assign(ui, JSON.parse(localStorage.getItem('horizon.options') || '{}'))
   } catch {}
   const save = () => {
-    const { quality, volume, shake, muted } = ui
+    const { playing, current, route, time, update, ...prefs } = ui
     try {
-      localStorage.setItem('horizon.options', JSON.stringify({ quality, volume, shake, muted }))
+      localStorage.setItem('horizon.options', JSON.stringify(prefs))
     } catch {}
     actions.settings(ui)
   }
@@ -107,7 +144,7 @@ export function createUI(actions) {
     const n = temp[ui.time]
     $('temp').innerHTML =
       svg(ui.route === 3 && ui.time === 2 ? 'moon' : icon) + (n < 0 ? '−' : '+') + Math.abs(n) + ' °C'
-    $('cover').style.backgroundImage = 'url(' + artwork(ui.route) + ')'
+    $('cover').style.backgroundImage = 'url(' + artwork(ui.route === 4 ? 'jungle' : ui.route) + ')'
     $('cover').className = ['day', '', 'night'][ui.time]
     pick('routes', ui.route)
     pick('times', ui.time)
@@ -129,7 +166,14 @@ export function createUI(actions) {
   $('close').onclick = () => $('modal').close()
   $('help').onclick = () => dialog(true)
   $('settings').onclick = () => dialog(false)
-  for (const id of ['volume', 'shake']) {
+  for (const id of ['assist', 'lens']) {
+    $(id).selectedIndex = ui[id]
+    $(id).onchange = () => {
+      ui[id] = $(id).selectedIndex
+      save()
+    }
+  }
+  for (const id of ['volume', 'shake', ...Object.keys(levels)]) {
     $(id).value = ui[id]
     $(id).oninput = (e) => {
       ui[id] = Number(e.target.value)
@@ -182,6 +226,7 @@ export function createUI(actions) {
   $('full').onclick = fullscreen
   $('audio').onclick = mute
   function play(reset = false) {
+    $('paused').close()
     actions.play(ui, reset || ui.current !== ui.route)
     ui.playing = true
     ui.current = ui.route
@@ -194,10 +239,30 @@ export function createUI(actions) {
     ui.playing = false
     actions.pause()
     draw()
-    $('menu').hidden = false
+    $('journey').textContent =
+      data[ui.route][0] + '  ·  ' + times[ui.time] + '  ·  ' + $('kmh').textContent + ' км/ч'
     $('hud').hidden = true
+    $('paused').showModal()
+  }
+  $('resume').onclick = () => play()
+  $('adjust').onclick = () => dialog(false)
+  $('keys').onclick = () => dialog(true)
+  $('again').onclick = () => play(true)
+  $('rescue').onclick = () => {
+    actions.recover()
+    play()
+    notice('Машина на дороге')
+  }
+  $('home').onclick = () => {
+    $('paused').close()
+    $('menu').hidden = false
+  }
+  $('paused').oncancel = (e) => {
+    e.preventDefault()
+    play()
   }
   $('pause').onclick = pause
+  $('wipe').onclick = actions.wipe
   $('lamp').onclick = actions.lights
   $('start').onclick = () => play()
   $('reset').onclick = () => play(true)
@@ -214,11 +279,12 @@ export function createUI(actions) {
   }
   addEventListener('keydown', (e) => {
     if ($('modal').open || e.metaKey || e.altKey || e.ctrlKey) return
-    if (e.repeat) return
+    if (e.repeat || $('paused').open) return
     if (e.code === 'KeyF') fullscreen()
     else if (e.code === 'KeyM') mute()
     else if (ui.playing) {
       if (e.code === 'Escape') pause()
+      else if (e.code === 'KeyV') actions.wipe()
       else if (e.code === 'KeyR') {
         actions.restart()
         notice('С начала маршрута')
@@ -232,7 +298,7 @@ export function createUI(actions) {
       e.preventDefault()
     } else if (e.code === 'Enter' && document.activeElement === document.body) play()
     else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
-      ui.route = (ui.route + (e.code === 'ArrowRight' ? 1 : 3)) % 4
+      ui.route = (ui.route + (e.code === 'ArrowRight' ? 1 : data.length - 1)) % data.length
       draw()
     }
   })

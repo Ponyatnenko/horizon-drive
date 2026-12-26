@@ -19,19 +19,20 @@ export function weather(u) {
       vec3 pos=position*size;
       bool fire=region==1.;
       bool spark=fire&&position.y<.38;
-      pos+=vec3(.78*clockT+sin(pos.z+clockT),-clockT*(spark?-2.3:1.55),.3*clockT);
+      pos+=vec3(.78*clockT+sin(pos.z+clockT),-clockT*(region==4.?11.:spark?-2.3:1.55),.3*clockT);
       vec3 q=mod(pos-eye+size*.5,size)-size*.5;
-      q.z-=8.;
+      q.xz+=facing*8.;
+      if(region==3.)q.y*=.42;
       vec4 mv=viewMatrix*vec4(q+eye,1.);
       gl_Position=projectionMatrix*mv;
-      float sz=(region==2.?63.:27.)*(.46+position.y);
+      float sz=(region==4.?61.:region==2.?63.:27.)*(.46+position.y);
       gl_PointSize=clamp(sz/(-mv.z),1.,12.);
       float alpha=smoothstep(.35,2.4,-mv.z)*(.37+.59*position.x);
       vec3 col=region==2.?vec3(.97,.54,.06):fire?vec3(.64,.58,.52):vec3(.91,.97,1.);
       tint=vec4(spark?vec3(1.45,.54,.045):col*(ambient+.32+illuminate(q+eye)),alpha);
     }`,
-    fragmentShader: `varying vec4 tint;
-    void main(){gl_FragColor=tint;gl_FragColor.a*=1.-smoothstep(.1,.5,length(gl_PointCoord-.5));}`,
+    fragmentShader: `uniform float region;varying vec4 tint;
+    void main(){gl_FragColor=tint;gl_FragColor.a*=1.-smoothstep(.1,.5,length((gl_PointCoord-.5)*(region==4.?vec2(4.7,1.):vec2(1.))));}`,
   })
   const p = new T.Points(g, m)
   p.frustumCulled = false

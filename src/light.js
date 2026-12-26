@@ -8,6 +8,7 @@ const palettes = [
   ['4a3733 e09b69 b58175 ffc078', '22191f 9c4931 815153 ff843e', '0c0a16 602025 331a25 ff4921'],
   ['4388bd e9dcc1 fff1cf fff6c5', '596e88 fcd19a e0ae76 ffaa52', '080e20 353752 222943 afc9ff'],
   ['1888ca bbe7f3 fffaf0 ffffc5', '475a9b ffac91 e49b79 ff9d5a', '070d26 433e60 21233e b1cafa'],
+  ['388aac cbe7d4 b4d5ba fff2be', '335568 f4cd87 91ad97 ffb554', '071628 254145 1a3540 7fbdff'],
 ]
 export function light() {
   const rand = random(5482)
@@ -24,7 +25,11 @@ export function light() {
   noise.needsUpdate = true
   const uniforms = {}
   for (const [key, value] of Object.entries({
+    shade: 0,
     noiseTex: noise,
+    grade: 0,
+    quality: 1,
+    lamp: new T.Vector3(),
     sun: new T.Vector3(),
     eye: new T.Vector3(),
     facing: new T.Vector2(),
@@ -47,13 +52,13 @@ export function light() {
 export function setLight(u, road, time) {
   const id = road.id
   const [a, b, c, d] = palettes[id][time].split(' ').map(color)
-  const sx = [0.77, [-0.04, -0.48, -0.37, -0.63][id], -0.31][time]
+  const sx = [0.77, road.profile.sunset, -0.31][time]
   u.sun.value.set(sx, [0.69, 0.105, 0.32][time], -1).normalize()
   u.zenith.value = a
   u.mist.value = b
   u.ambient.value = c
   u.sunlight.value = d
-  u.density.value = [0.0085, 0.016, 0.0056, 0.004][id] * [0.78, 1, 1.21][time]
+  u.density.value = road.profile.fog * [0.78, 1, 1.21][time]
   u.region.value = id
   u.tod.value = time
   u.halfWidth.value = road.width
@@ -62,7 +67,7 @@ export const common = /*glsl*/ `
   uniform vec3 zenith,mist,ambient,sunlight,sun,eye;
   uniform vec2 facing,shadowAt;
   uniform sampler2D noiseTex,shadowTex;
-  uniform float region,tod,density,clockT,beams,halfWidth;
+  uniform vec3 lamp; uniform float grade,quality;uniform float region,tod,density,clockT,beams,halfWidth;
   float sat(float x){return clamp(x,0.,1.);}
   float n(vec2 p){return texture2D(noiseTex,(p+.5)/256.).r;}
   float fb(vec2 p){return .48*n(p)+.275*n(2.07*p)+.15*n(4.21*p)+.095*n(8.7*p);}
@@ -80,15 +85,17 @@ export const common = /*glsl*/ `
     vec3 dp=p-eye;
     float along=dot(dp.xz,facing);
     float side=abs(dot(dp.xz,vec2(facing.y,-facing.x)));
-    float spread=side/(1.1+max(along,0.)*.39);
+    float spread=.45+max(along,0.)*.226;
+    vec2 lobes=(vec2(side)+vec2(-.69,.69))/spread;
     float dist=length(dp);
-    float cut=smoothstep(-.4,.15,-dp.y+.025*along+.15);
-    float head=beams*cut*smoothstep(.5,3.,along)*exp(-spread*spread*2.)*exp(-.037*dist);
+    float cut=smoothstep(-.38,.19,-dp.y-.53+grade*along+.009*along);
+    float head=beams*cut*smoothstep(.5,3.,along)*dot(exp(-lobes*lobes),vec2(.59))*exp(-.037*dist);
     vec3 glow=head*vec3(1.,.92,.74)*(tod==0.?.32:tod==1.?.66:1.24);
-    if(region==0. && tod!=0.){
-      float z=mod(-p.z-21.+24.,48.)-24.;
+    if(region!=2. && tod!=0.){
+      float z=mod(-p.z-21.+12.,24.)-12.;
       float x=p.x-(20.*cos((p.z+z)*.019)+6.5*cos((p.z+z)*.036)-32.*sin((p.z+z)*.008)-2.4*sin((p.z+z)*.053));
-      glow+=vec3(.43,.23,.095)*exp(-.026*(z*z+(x-4.)*(x-4.)));
+      float d2=region==0.?z*z+(x-4.)*(x-4.):dot(p.xz-lamp.xz,p.xz-lamp.xz);
+      glow+=vec3(.57,.307,.121)*exp(-.021*d2);
     }
     if(region==1.)glow+=vec3(.49,.12,.021)*smoothstep(.27,.85,n(p.xz*.09+clockT*.026));
     return glow;
@@ -105,6 +112,16 @@ export const common = /*glsl*/ `
       fog*=1.-.48*smoothstep(.015,.18,dir.y);
       fog=mix(fog,mist*.58,smoothstep(58.,135.,d));
       f*=.58+smoke;
+    }
+    if(region==4.||region==0.){
+      float layer=exp(-abs(dp.y+1.)*.56);
+      f*=.77+layer*.54;
+      fog+=sunlight*layer*halo(dir)*.21;
+    }
+    if(region==0. && tod!=0.){
+      float band=exp(-abs(dp.y-1.5)*.27);
+      fog+=vec3(.47,.25,.125)*band;
+      f*=1.22+band*.43;
     }
     float veil=1.-exp(-f*(.26+f*.55));
     return mix(c,fog,max(veil,smoothstep(155.,255.,d)));

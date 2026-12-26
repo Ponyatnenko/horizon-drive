@@ -128,7 +128,7 @@ function cart(x, y, z, b) {
   }
 }
 
-export function village(start, r, b, rand, side, shadows) {
+export function village(start, r, b, rand, side, shadows, solid) {
   const place = (d, s) => {
     const x = r.x(s) + d * side
     return [x, r.y(s, x), -s]
@@ -139,7 +139,13 @@ export function village(start, r, b, rand, side, shadows) {
     const [x, y, z] = place(13, s)
     const a = -Math.atan(r.slope(s)),
       w = 6.9,
-      d = 8.5
+      d = 7.2 + index * 0.85
+    solid(x, s, 3.65, 'wood')
+    const [lx, ly, lz] = place(6.35, s + 4)
+    b.trunk.add(lx, ly + 1.16, lz, 0.14, 2.47, 0.14, 0x594228)
+    b.box.add(lx, ly + 2.4, lz, 0.23, 0.41, 0.23, 0xffbe69)
+    b.glow.add(lx, ly + 2.4, lz, 5, 5, 1, 0xffa755)
+    for (let j = -6; j <= 6; j++) solid(r.x(s + j) + side * 6.6, s + j, 0.1, 'wood')
     b.hut.add(x, y + 1.32, z, w, 3.35, d, 0x000000, a)
     b.hut.add(x, y - 0.04, z, w + 0.14, 0.77, d + 0.14, 0x00ff00, a)
     for (let i = 0; i < 11; i++) b.hut.add(x, y + 3 + i * 0.2, z, w * (1 - i / 11), 0.227, d, 0x00ff00, a)
@@ -201,5 +207,31 @@ export function coastal(start, r, b) {
         Math.atan(d.y / 3),
       )
     }
+  }
+}
+
+// Small roadside buildings share the existing batches and collision index.
+export function roadside(start, r, b, solid, shadows) {
+  const s = start + 24,
+    x = r.x(s) + r.width + 6,
+    y = r.y(s, x),
+    z = -s
+  const coast = r.id === 3,
+    fire = r.id === 1
+  const width = coast ? 6.8 : 4.7
+  solid(x, s, width * 0.49, coast ? 'rock' : 'wood')
+  shadows.push([x, s, 4, width])
+  const wall = coast ? 0xefd6ae : fire ? 0x45362f : 0x8a653b
+  b.box.add(x, y + 0.83, z, width, 4.6, 6.2, wall)
+  b.box.add(x, y + 3.18, z, width + 1, 0.29, 7, coast ? 0xede5db : 0x443529)
+  if (!coast)
+    for (const side of [-1, 1]) {
+      b.box.add(x + side * 1.35, y + 3.79, z, 3.14, 0.16, 7.2, fire ? 0x242022 : 0x625546, 0, 0, -side * 0.42)
+      if (r.id === 0) b.box.add(x + side * 1.35, y + 3.95, z, 3.22, 0.16, 7.3, 0xe1eaf5, 0, 0, -side * 0.42)
+    }
+  for (let j = -1; j <= 1; j++) {
+    b.box.add(x - width / 2 - 0.05, y + 1.85, z + j * 1.82, 0.13, 1.27, 1.54, 0x251f1a)
+    b.box.add(x - width / 2 - 0.13, y + 1.85, z + j * 1.82, 0.05, 1.09, 1.35, fire ? 0x151317 : 0xffc477)
+    b.box.add(x - width / 2 - 0.18, y + 1.85, z + j * 1.82, 0.09, 1.14, 0.07, 0x32241e)
   }
 }

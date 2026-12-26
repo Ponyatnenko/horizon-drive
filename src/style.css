@@ -231,7 +231,7 @@ h1 {
 }
 #routes {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1.35vw;
 }
 #routes button {
@@ -618,5 +618,71 @@ input {
   }
   .tool svg {
     width: 17px;
+  }
+}
+
+#routes button:last-child .pic {
+  background: url('./art/jungle.webp') center/cover !important;
+}
+#paused {
+  width: min(360px, 90vw);
+  padding: 26px;
+}
+#paused::backdrop {
+  background: #06111b69;
+  backdrop-filter: blur(2px);
+}
+#paused small {
+  color: #c0ced8;
+  font-size: 13px;
+}
+#paused h2 {
+  margin: 5px 0 19px;
+  font-size: 30px;
+}
+#paused button,
+select {
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 11px;
+  font: 600 15px 'Manrope Variable';
+  justify-content: space-between;
+}
+#paused button:hover,
+select {
+  background: #ffffff14;
+  color: #fff;
+}
+#paused #resume {
+  background: var(--accent);
+  color: #111;
+  margin-bottom: 8px;
+}
+#paused #home {
+  border-top: 1px solid #ffffff25;
+  border-radius: 0;
+  margin-top: 6px;
+}
+#options label {
+  margin: 14px 0 5px;
+}
+#graphics button {
+  font-size: clamp(11px, 1.6vw, 14px);
+}
+@media (max-width: 620px) and (orientation: portrait) {
+  #routes {
+    grid-template-columns: repeat(6, 1fr);
+    gap: 7px;
+  }
+  #routes button {
+    grid-column: span 2;
+    height: min(20vw, 10vh);
+    padding: 6px;
+  }
+  #routes button:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+  #routes span {
+    font-size: 11px;
   }
 }
