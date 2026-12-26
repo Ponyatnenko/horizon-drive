@@ -39,10 +39,10 @@ test('Reduced rear grip initiates a slide, countersteer brings it back', () => {
   for (let id = 0; id < 5; id++) {
     function turn(handbrake) {
       const car = new Car(new Road(id))
-      car.road.x=car.road.height=car.road.grade=()=>0
-      car.road.width=200
-      car.x=car.yaw=0
-      car.assist=2
+      car.road.x = car.road.height = car.road.grade = () => 0
+      car.road.width = 200
+      car.x = car.yaw = 0
+      car.assist = 2
       car.u = 16
       let peak = 0
       for (let i = 0; i < 240; i++) {
@@ -75,10 +75,10 @@ test('Ten minutes of motion stay bounded on each road', () => {
     const car = new Car(new Road(id))
     for (let i = 0; i < 600; i++) {
       drive(car, 1, { KeyW: true, KeyA: i % 19 === 2, KeyD: i % 13 === 5, Space: i % 37 === 12 })
-      assert.ok(Number.isFinite(car.x+car.s+car.roll+car.pitch))
+      assert.ok(Number.isFinite(car.x + car.s + car.roll + car.pitch))
       assert.ok(Number.isFinite(car.yaw) && car.speed < 56)
     }
-    assert.ok(car.distance>5 && car.events.length<=96)
+    assert.ok(car.distance > 5 && car.events.length <= 96)
   }
 })
 test('Neighbouring road segments share vertices in both travel directions', () => {
@@ -92,30 +92,94 @@ test('Neighbouring road segments share vertices in both travel directions', () =
       b.dispose()
     }
 })
-test('Split grip and recovery keep the station and odometer',()=>{
- const r=new Road(),c=new Car(r)
- c.x=r.x(0)+r.width
- drive(c,.1,{})
- assert.ok(c.wheels[0].mu>c.wheels[1].mu)
- c.s=101;c.distance=190;c.recover()
- assert.deepEqual([c.s,c.distance,c.x,c.speed],[101,190,r.x(101),0])
+test('Split grip and recovery keep the station and odometer', () => {
+  const r = new Road(),
+    c = new Car(r)
+  c.x = r.x(0) + r.width
+  drive(c, 0.1, {})
+  assert.ok(c.wheels[0].mu > c.wheels[1].mu)
+  c.s = 101
+  c.distance = 190
+  c.recover()
+  assert.deepEqual([c.s, c.distance, c.x, c.speed], [101, 190, r.x(101), 0])
 })
-test('High-speed tree impact stops the car before it crosses the trunk',()=>{
- const r=new Road(3)
- r.x=r.grade=r.height=()=>0
- r.obstacles.set(0,[{x:0,s:9,radius:.3,material:'wood'}])
- const c=new Car(r)
- c.x=0;c.u=45
- drive(c,.22,{})
- assert.ok(c.s<6.6 && c.u<0 && c.events.some(e=>e.type==='hit'))
+test('High-speed tree impact stops the car before it crosses the trunk', () => {
+  const r = new Road(3)
+  r.x = r.grade = r.height = () => 0
+  r.obstacles.set(0, [{ x: 0, s: 9, radius: 0.3, material: 'wood' }])
+  const c = new Car(r)
+  c.x = 0
+  c.u = 45
+  drive(c, 0.22, {})
+  assert.ok(c.s < 6.6 && c.u < 0 && c.events.some((e) => e.type === 'hit'))
 })
-test('No hidden road alignment, fixed step at 30 and 60 Hz',()=>{
- function run(rate) {
- const c=new Car(new Road(3))
- c.yaw=1.3;c.u=12
- for(let f=0;f<rate;f++)drive(c,1/rate,{KeyW:true})
- assert.ok(c.x-c.road.x(c.s)>6)
- return [c.x,c.s,c.yaw]
- }
- assert.deepEqual(run(30),run(60))
+test('No hidden road alignment, fixed step at 30 and 60 Hz', () => {
+  function run(rate) {
+    const c = new Car(new Road(3))
+    c.yaw = 1.3
+    c.u = 12
+    for (let f = 0; f < rate; f++) drive(c, 1 / rate, { KeyW: true })
+    assert.ok(c.x - c.road.x(c.s) > 6)
+    return [c.x, c.s, c.yaw]
+  }
+  assert.deepEqual(run(30), run(60))
+})
+
+function flat(id = 0) {
+  const road = new Road(id)
+  road.height = road.grade = road.x = road.bank = () => 0
+  return new Car(road)
+}
+
+test('Throttle alone cannot force a stuck vehicle through deep snow, reverse backs out', () => {
+  const car = flat()
+  car.yaw = Math.PI / 2
+  car.u = 3
+  drive(car, 4, { KeyW: true })
+  assert.ok(car.x > car.road.width && car.speed < 0.12)
+  assert.ok(car.events.some((e) => e.type === 'hit' && e.material === 'powder'))
+  drive(car, 5, { KeyS: true })
+  assert.ok(car.x < car.road.width)
+})
+test('Realistic profile preserves the slide after release, comfort damps it', () => {
+  function drift(level) {
+    const car = flat()
+    car.road.width = 100
+    car.assist = level
+    car.u = 16
+    drive(car, 0.45, { KeyA: true, Space: true })
+    drive(car, 0.6, {})
+    return Math.abs(car.v)
+  }
+  assert.ok(drift(0) > drift(2) + 1)
+  const c = flat()
+  drive(c, 1, { KeyA: true, Space: true })
+  assert.equal(c.omega, 0)
+})
+test('Springs settle after acceleration and braking', () => {
+  const car = flat(3)
+  drive(car, 1.5, { KeyW: true })
+  assert.ok(car.pitch > 0.007)
+  drive(car, 0.5, { KeyS: true })
+  assert.ok(car.pitch < -0.01)
+  drive(car, 3, {})
+  assert.ok(Math.abs(car.pitch) < 0.01 && Math.abs(car.roll) < 0.01)
+})
+test('Offset collision spins the body without repeated impact sounds', () => {
+  const c = flat(1)
+  c.x = 0
+  c.u = 28
+  c.road.obstacles.set(0, [{ s: 5, x: 0.71, material: 'metal', radius: 0.12 }])
+  drive(c, 0.15, {})
+  assert.ok(Math.abs(c.omega) > 0.2 && c.speed < 28)
+  assert.equal(c.events.filter((e) => e.type === 'hit').length, 1)
+})
+test('Wet patches lower the contact height and friction', () => {
+  const r = new Road(4),
+    wet = {},
+    dry = {}
+  r.contact(0, r.x(0) + 0.38, wet)
+  r.contact(0, r.x(0) - 0.38, dry)
+  assert.ok(wet.water > dry.water && wet.mu < dry.mu)
+  assert.ok(wet.height < dry.height)
 })

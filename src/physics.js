@@ -1,11 +1,11 @@
-import {collide} from "./contacts.js"
+import { collide } from './contacts.js'
 import { clamp, damp } from './road.js'
 const { abs, sign, cos, sin, atan2, tanh } = Math
 const ratios = [490, 300, 208, 157, 122]
 export class Car {
   constructor(road) {
     this.road = road
-    this.assist=0
+    this.assist = 0
     this.reset()
   }
   reset() {
@@ -28,8 +28,21 @@ export class Car {
       reverse: false,
       braking: 0,
       off: 0,
-      mass:1550, inertia:1.76, ax:0, ay:0, rollRate:0,pitchRate:0, heave:0, lift:0, angle:0, shift:0,
-      events:[], wheels:[1.29,-1.51].flatMap(a=>[-.77,.77].map(b=>({a,b,spin:0,compression:0,travel:0,spray:0}))),
+      mass: 1550,
+      inertia: 1.76,
+      ax: 0,
+      ay: 0,
+      rollRate: 0,
+      pitchRate: 0,
+      heave: 0,
+      lift: 0,
+      angle: 0,
+      shift: 0,
+      hitCooldown: 0,
+      events: [],
+      wheels: [1.29, -1.51].flatMap((a) =>
+        [-0.77, 0.77].map((b) => ({ a, b, spin: 0, compression: 0, travel: 0, spray: 0 })),
+      ),
     })
   }
   get speed() {
@@ -52,98 +65,176 @@ export class Car {
     this.braking = brake || hand ? 1 : 0
     this.throttle = damp(this.throttle, power ? 1 : 0, 10, dt)
     this.steer = damp(this.steer, input, input ? 5.8 : 9, dt)
-    this.angle=this.steer*(.46/(1+.012*speed*speed)+.047)
-    this.slide=damp(this.slide,hand?1:0,hand?15:2.95,dt)
-    const co=cos(this.yaw),si=sin(this.yaw)
-    let fx=0,fy=0,moment=0,resist=0,rear=0,off=0,heave=0,cross=0,fore=0
-    const base=r.height(this.s)
-    this.shift=Math.max(0,this.shift-dt)
-    const drive=(this.reverse?-3.5:6.1/(1+.032*speed))*this.throttle*(1-.82*sin(Math.PI*this.shift/.26))
-    for(const [index,w] of this.wheels.entries()){
-      const {a,b}=w,front=a>0
-      r.contact(this.s+a*co-b*si,this.x+a*si+b*co,w)
-      const delta=clamp(w.height-base-(a*co-b*si)*r.grade(this.s),-.18,.23)
-      const velocity=(delta-w.travel)/dt
-      w.travel=delta
-      w.compression=delta-this.heave-this.pitch*a+this.roll*b
-      heave+=delta*.25
-      cross+=delta*sign(b)*.25
-      fore+=delta*sign(a)*.25
-      const transfer=(front?-.5:.5)*this.ax*.51/2.8-sign(b)*this.ay*.51/3.08
-      w.load=this.mass*clamp((front?2.645:2.26)+transfer+clamp(7*w.compression+velocity*.39,-.68,.68),.35,5)
-      const limit=w.mu*w.load/this.mass
-      const angle=front?this.angle:0,C=cos(angle),S=sin(angle)
-      const u=this.u-this.omega*b,v=this.v+this.omega*a
-      const forward=u*C+v*S,side=v*C-u*S
-      const torque=front?0:drive*.5
-      const stop=(brake?(front?3.5:2.4):0)+(!front&&hand?6:0)
+    this.angle = this.steer * (0.46 / (1 + 0.012 * speed * speed) + 0.047)
+    this.slide = damp(this.slide, hand ? 1 : 0, hand ? 15 : 2.95, dt)
+    const co = cos(this.yaw),
+      si = sin(this.yaw)
+    let fx = 0,
+      fy = 0,
+      moment = 0,
+      resist = 0,
+      rear = 0,
+      off = 0,
+      heave = 0,
+      cross = 0,
+      fore = 0
+    const base = r.height(this.s)
+    this.shift = Math.max(0, this.shift - dt)
+    const drive =
+      (this.reverse ? -3.5 : 6.1 / (1 + 0.032 * speed)) *
+      this.throttle *
+      (1 - 0.82 * sin((Math.PI * this.shift) / 0.26))
+    for (const [index, w] of this.wheels.entries()) {
+      const { a, b } = w,
+        front = a > 0
+      r.contact(this.s + a * co - b * si, this.x + a * si + b * co, w)
+      const delta = clamp(w.height - base - (a * co - b * si) * r.grade(this.s), -0.18, 0.23)
+      const velocity = w.initial ? (delta - w.travel) / dt : 0
+      w.travel = delta
+      w.compression = delta - this.heave - this.pitch * a + this.roll * b
+      heave += delta * 0.25
+      cross += delta * sign(b) * 0.25
+      fore += delta * sign(a) * 0.25
+      const transfer = ((front ? -0.5 : 0.5) * this.ax * 0.51) / 2.8 - (sign(b) * this.ay * 0.51) / 3.08
+      w.load =
+        this.mass *
+        clamp(
+          (front ? 2.645 : 2.26) + transfer + clamp(7 * w.compression + velocity * 0.39, -0.68, 0.68),
+          0.35,
+          5,
+        )
+      const limit = (w.mu * w.load) / this.mass
+      const angle = front ? this.angle : 0,
+        C = cos(angle),
+        S = sin(angle)
+      const u = this.u - this.omega * b,
+        v = this.v + this.omega * a
+      const forward = u * C + v * S,
+        side = v * C - u * S
+      const torque = front ? 0 : drive * 0.5
+      const stop = (brake ? (front ? 3.5 : 2.4) : 0) + (!front && hand ? 6 : 0)
       // Integrate rim velocity with a relaxed contact patch and saturate the combined force.
-      if(!w.initial){w.spin=forward;w.initial=true}
-      w.spin+=torque*dt*51
-      w.spin=sign(w.spin)*Math.max(0,abs(w.spin)-stop*dt*51)
-      const slip=w.spin-forward
-      w.slip=atan2(side,Math.max(3,abs(forward)))
-      const lock=front?0:this.slide
-      const lat=-limit*tanh(13*w.slip/w.mu)*(1-.86*lock)
-      const longitudinal=slip/(dt*52)
-      const budget=Math.sqrt(Math.max(0,limit**2-lat**2*.91))
-      const pull=clamp(longitudinal,-budget,budget)
-      const lateral=sign(lat)*Math.min(abs(lat),Math.sqrt(Math.max(0,limit**2-pull**2)))
-      w.spin=clamp(w.spin-pull*dt*51,-53,53)
+      if (!w.initial) {
+        w.spin = forward
+        w.initial = true
+      }
+      w.spin += torque * dt * 51
+      w.spin = sign(w.spin) * Math.max(0, abs(w.spin) - stop * dt * 51)
+      const slip = w.spin - forward
+      w.slip = atan2(side, Math.max(3, abs(forward)))
+      const lock = front ? 0 : this.slide
+      const lat = -limit * tanh((13 * w.slip) / w.mu) * (1 - 0.86 * lock)
+      const longitudinal = slip / (dt * 52)
+      const budget = Math.sqrt(Math.max(0, limit ** 2 - lat ** 2 * 0.91))
+      const pull = clamp(longitudinal, -budget, budget)
+      const lateral = sign(lat) * Math.min(abs(lat), Math.sqrt(Math.max(0, limit ** 2 - pull ** 2)))
+      w.spin = clamp(w.spin - pull * dt * 51, -53, 53)
       // Torque converter and differential limit excess wheelspin.
-      w.spin=forward+clamp(w.spin-forward,-(brake||lock>.1?55:5),5)
-      if(!front)rear+=abs(w.spin)*.5
-      const X=pull*C-lateral*S,Y=lateral*C+pull*S
-      fx+=X;fy+=Y;moment+=a*Y-b*X
-      off+=w.loose*.25
-      const drag=w.depth*(.66+.043*this.speed)+w.depth**2*(1.15+.022*this.speed**2)
-      resist+=drag
-      moment+=b*drag*clamp(this.u,-1,1)
-      w.spray-=dt
-      if(w.spray<=0 && this.speed>2 && (w.depth>.04||abs(side)>1||hand||r.id===0||r.id===2)){
-        this.emit({type:'spray',material:w.material,x:w.x,s:w.s,y:w.height,speed:this.speed,
-          nx:co*sign(b)-si*sign(this.u),ns:-si*sign(b)-co*sign(this.u),wheel:index,depth:w.depth,slip:abs(side)})
-        w.spray=.065
+      w.spin = forward + clamp(w.spin - forward, -(brake || lock > 0.1 ? 55 : 5), 5)
+      if (!front) rear += abs(w.spin) * 0.5
+      const X = pull * C - lateral * S,
+        Y = lateral * C + pull * S
+      fx += X
+      fy += Y
+      moment += a * Y - b * X
+      off += w.loose * 0.25
+      // Backing over the compressed track costs less than pushing fresh snow.
+      const packing = r.id === 0 && this.reverse && this.u < 0.2 ? 0.12 : 1
+      const drag =
+        packing * (w.depth * (0.66 + 0.043 * this.speed) + w.depth ** 2 * (1.15 + 0.022 * this.speed ** 2))
+      resist += drag
+      moment += b * drag * clamp(this.u, -1, 1) - a * drag * clamp(this.v, -1, 1)
+      if (w.depth > 0.45 && (w.lastDepth ?? w.depth) <= 0.45 && this.speed > 4 && this.hitCooldown <= 0) {
+        this.bump = clamp(w.depth * this.speed * 0.074)
+        this.pitchRate -= this.bump * 0.45 * sign(a)
+        this.rollRate -= this.bump * 0.65 * sign(b)
+        this.emit({
+          type: 'hit',
+          x: w.x,
+          s: w.s,
+          y: w.height,
+          material: w.material,
+          speed: this.speed * 0.53,
+          nx: co * sign(b),
+          ns: -si * sign(b),
+          wheel: index,
+        })
+        this.hitCooldown = 0.22
+      }
+      w.lastDepth = w.depth
+      w.spray -= dt
+      if (
+        w.spray <= 0 &&
+        this.speed > 2 &&
+        (w.depth > 0.04 || abs(side) > 1 || hand || r.id === 0 || r.id === 2)
+      ) {
+        this.emit({
+          type: 'spray',
+          material: w.material,
+          x: w.x,
+          s: w.s,
+          y: w.height,
+          speed: this.speed,
+          nx: co * sign(b) - si * sign(this.u),
+          ns: -si * sign(b) - co * sign(this.u),
+          wheel: index,
+          depth: w.depth,
+          slip: abs(side),
+        })
+        w.spray = 0.065
       }
     }
-    this.off=off
-    const slope=r.grade(this.s)
-    const drag=.19+.0012*speed**2+.33*(1-this.throttle)*clamp(speed/4)+resist
-    this.ax=fx-9.81*slope*co*clamp(speed)-sign(this.u)*Math.min(speed/dt,drag)
-    this.ay=fy+9.81*slope*si*clamp(speed)
-    this.omega+=dt*(moment/this.inertia-.31*this.omega)
-    if(this.assist&&!hand)this.omega+=dt*this.assist*(2.5*atan2(this.v,Math.max(speed,3))*sign(this.u)-.57*this.omega)
-    this.omega=clamp(this.omega,-4,4)
-    this.u+=(fx+this.omega*this.v-9.81*slope*co*clamp(speed))*dt
-    this.u=clamp(sign(this.u)*Math.max(0,abs(this.u)-dt*drag),-50,50)
-    if(this.reverse&&power&&this.u< -8.5)this.u=Math.min(-8.5,this.u+dt*4)
-    this.v+=(this.ay-this.u*this.omega)*dt
-    this.v*=Math.exp(-dt*(.15+resist/Math.max(1,this.speed)))
-    this.yaw+=this.omega*dt
-    this.x+=(si*this.u+co*this.v)*dt
-    this.s+=(co*this.u-si*this.v)*dt
-    this.distance+=this.speed*dt
-    this.bump=damp(this.bump,0,6,dt)
+    this.hitCooldown = Math.max(0, this.hitCooldown - dt)
+    this.off = off
+    const slope = r.grade(this.s)
+    const drag = 0.19 + 0.0012 * speed ** 2 + 0.33 * (1 - this.throttle) * clamp(speed / 4) + resist
+    this.ax = fx - 9.81 * slope * co * clamp(speed) - sign(this.u) * Math.min(speed / dt, drag)
+    this.ay = fy + 9.81 * slope * si * clamp(speed)
+    this.omega += dt * (moment / this.inertia - 0.31 * this.omega)
+    if (this.assist && !hand)
+      this.omega +=
+        dt * this.assist * (2.5 * atan2(this.v, Math.max(speed, 3)) * sign(this.u) - 0.57 * this.omega)
+    this.omega = clamp(this.omega, -4, 4)
+    this.u += (fx + this.omega * this.v - 9.81 * slope * co * clamp(speed)) * dt
+    this.u = clamp(sign(this.u) * Math.max(0, abs(this.u) - dt * drag), -50, 50)
+    if (this.reverse && power && this.u < -8.5) this.u = Math.min(-8.5, this.u + dt * 4)
+    this.v += (this.ay - this.u * this.omega) * dt
+    this.v *= Math.exp(-dt * (0.15 + resist / Math.max(1, this.speed)))
+    this.yaw += this.omega * dt
+    this.x += (si * this.u + co * this.v) * dt
+    this.s += (co * this.u - si * this.v) * dt
+    this.distance += this.speed * dt
+    this.bump = damp(this.bump, 0, 6, dt)
     collide(this)
-    this.rollRate+=dt*(63*(clamp(.008*this.ay-cross*.46,-.13,.13)-this.roll)-9*this.rollRate)
-    this.pitchRate+=dt*(69*(clamp(.005*this.ax+fore*.45,-.11,.11)-this.pitch)-10*this.pitchRate)
-    this.lift+=dt*(105*(heave-this.heave)-13*this.lift)
-    this.roll+=dt*this.rollRate
-    this.pitch+=dt*this.pitchRate
-    this.heave+=dt*this.lift
-    const rev=ratios[this.gear-1]*rear
-    if(!this.shift&&!this.reverse){
-      const next=this.gear+(rev>5650&&this.gear<5?1:rev<2190&&this.gear>1?-1:0)
-      if(next!==this.gear){this.gear=next;this.shift=.26}
+    this.rollRate +=
+      dt * (63 * (clamp(0.008 * this.ay - cross * 0.46, -0.13, 0.13) - this.roll) - 9 * this.rollRate)
+    this.pitchRate +=
+      dt * (69 * (clamp(0.005 * this.ax + fore * 0.45, -0.11, 0.11) - this.pitch) - 10 * this.pitchRate)
+    this.lift += dt * (105 * (heave - this.heave) - 13 * this.lift)
+    this.roll += dt * this.rollRate
+    this.pitch += dt * this.pitchRate
+    this.heave += dt * this.lift
+    const rev = ratios[this.gear - 1] * rear
+    if (!this.shift && !this.reverse) {
+      const next = this.gear + (rev > 5650 && this.gear < 5 ? 1 : rev < 2190 && this.gear > 1 ? -1 : 0)
+      if (next !== this.gear) {
+        this.gear = next
+        this.shift = 0.26
+      }
     }
-    this.rpm=damp(this.rpm,clamp(rev+this.throttle*(340+1800*this.slide),840+450*this.throttle,6500),9,dt)
+    this.rpm = damp(
+      this.rpm,
+      clamp(rev + this.throttle * (340 + 1800 * this.slide), 840 + 450 * this.throttle, 6500),
+      9,
+      dt,
+    )
   }
-  emit(e){
-    if(this.events.length<96)this.events.push(e)
+  emit(e) {
+    if (this.events.length < 96) this.events.push(e)
   }
-  recover(){
-    const {s,distance,road}=this
+  recover() {
+    const { s, distance, road } = this
     this.reset()
-    Object.assign(this,{s,distance,x:road.x(s),yaw:Math.atan(road.slope(s))})
+    Object.assign(this, { s, distance, x: road.x(s), yaw: Math.atan(road.slope(s)) })
   }
 }
