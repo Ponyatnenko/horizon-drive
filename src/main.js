@@ -225,6 +225,13 @@ function render(dt) {
   camera.updateProjectionMatrix()
   u.eye.value.copy(camera.position)
   u.facing.value.set(Math.sin(yaw), -Math.cos(yaw))
+  // Project precipitation relative to the car, including lateral slip.
+  const { x: fx, y: fz } = u.facing.value
+  particles.material.uniforms.travel.value.set(
+    fx * car.u - fz * car.v,
+    r.grade(s) * (-fz * car.u - fx * car.v),
+    fz * car.u + fx * car.v,
+  )
   u.grade.value = r.grade(s) * Math.cos(yaw) + r.bank(s) * Math.sin(yaw) + car.pitch
   u.roll.value = car.roll + r.bank(s)
   u.clockT.value = t
