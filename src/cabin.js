@@ -153,21 +153,28 @@ export class Cabin {
     badge(0.33, 0.831, -2.36, 0.033, chrome)
     box(0.33, 0.796, -2.36, 0.042, 0.022, 0.04, chrome)
 
-    // Dashboard and vents.
-    box(0.29, 0.777, -0.825, 2.52, 0.328, 0.476, leather, 0.056)
-    box(0.32, 0.793, -0.583, 2.54, 0.106, 0.067, wood, 0.008)
-    box(0.31, 0.849, -0.581, 2.56, 0.012, 0.074, rubber)
-    box(0.31, 0.733, -0.58, 2.56, 0.013, 0.072, black)
-    box(0.31, 0.668, -0.593, 2.54, 0.132, 0.066, leather, 0.022)
+    // Share the door centre lines with every full-width layer of the dash.
+    // Recess the ends into the inner trim, leaving the outer door skin clear.
+    const leftDoor = -0.57,
+      rightDoor = 1.095
+    const center = (leftDoor + rightDoor) / 2
+    const span = rightDoor - leftDoor
+    const dash = (y, z, height, depth, material, radius = 0, inset = 0.055) =>
+      box(center, y, z, span - 2 * inset, height, depth, material, radius)
+    dash(0.777, -0.825, 0.328, 0.476, leather, 0.056, 0.019)
+    dash(0.793, -0.583, 0.106, 0.067, wood, 0.008)
+    dash(0.849, -0.581, 0.012, 0.074, rubber)
+    dash(0.733, -0.58, 0.013, 0.072, black)
+    dash(0.668, -0.593, 0.132, 0.066, leather, 0.022)
     const satin = mat(0x817c70)
-    box(0.31, 0.849, -0.542, 2.5, 0.003, 0.005, satin, 0.001)
-    box(0.31, 0.734, -0.543, 2.5, 0.002, 0.004, satin, 0.001)
+    dash(0.849, -0.542, 0.003, 0.005, satin, 0.001)
+    dash(0.734, -0.543, 0.002, 0.004, satin, 0.001)
     box(0.68, 0.788, -0.542, 0.112, 0.026, 0.014, rubber, 0.005)
     for (const [x, w] of [
       [-0.36, 0.132],
       [0.243, 0.133],
       [0.386, 0.133],
-      [0.948, 0.16],
+      [0.922, 0.156],
     ]) {
       box(x, 0.88, -0.586, w + 0.017, 0.094, 0.035, rubber, 0.012)
       box(x, 0.88, -0.565, w, 0.076, 0.013, black, 0.006)
@@ -336,15 +343,39 @@ export class Cabin {
     add(new T.PlaneGeometry(1.69, 0.91), glass, 0.257, 1.212, -0.667).rotation.x = 0.64
     // Windshield frame and door top.
     for (const side of [-1, 1]) {
-      const x = side < 0 ? -0.57 : 1.095
+      const x = side < 0 ? leftDoor : rightDoor
       rod([x, 0.863, -0.91], [x * 0.86, 1.63, -0.32], 0.051, leather)
       rod([x * 1.055, 0.863, -0.91], [x * 0.92, 1.63, -0.32], 0.028, black)
-      box(x, 0.701, -0.25, 0.134, 0.442, 1.1, leather, 0.024)
+      box(x, 0.536, -0.25, 0.134, 0.772, 1.1, leather, 0.024)
+      box(x, 0.927, -0.277, 0.043, 0.019, 1.16, black, 0.008)
+      box(x, 0.915, -0.277, 0.088, 0.015, 1.16, rubber, 0.007)
+      // Mirror sail between the sill and the inclined A-pillar.
+      const sail = new T.Shape()
+      sail.moveTo(-0.9, 0.916)
+      sail.lineTo(-0.717, 1.121)
+      sail.lineTo(-0.622, 0.941)
+      sail.lineTo(-0.622, 0.916)
+      sail.closePath()
+      const trim = new T.ExtrudeGeometry(sail, { depth: 0.035, bevelEnabled: false })
+      trim.rotateY(-Math.PI / 2)
+      add(trim, rubber, x + 0.0175, 0, 0)
+
       box(x, 0.842, -0.28, 0.14, 0.03, 1, wood)
     }
-    box(0.234, 1.546, -0.416, 1.95, 0.097, 0.736, leather, 0.031)
-    box(0.28, 0.387, -0.65, 1.79, 0.576, 0.54, black, 0.012)
-    box(0.28, 0.14, -0.24, 1.78, 0.09, 1.47, black)
+    // The leading roof corners meet the pillars at the upper edge of the glass.
+    const roof = new T.BoxGeometry(span + 0.08, 0.097, 0.82, 32)
+    const roofPoints = roof.attributes.position
+    for (let i = 0; i < roofPoints.count; i++) {
+      const z = roofPoints.getZ(i)
+      if (z >= 0) continue
+      const x = roofPoints.getX(i)
+      const edge = Math.min(1, Math.abs(x) / (x < 0 ? 0.78 : 0.71))
+      roofPoints.setZ(i, z * (1.73 - 0.63 * edge ** 3))
+    }
+    roof.computeVertexNormals()
+    add(roof, leather, center, 1.546, 0)
+    dash(0.387, -0.75, 0.576, 0.35, black, 0.012)
+    dash(0.14, -0.24, 0.09, 1.47, black)
     box(0.31, 0.603, -0.548, 0.264, 0.14, 0.088, black, 0.012)
     box(0.31, 0.644, -0.497, 0.214, 0.032, 0.016, mat(0x573119), 0.003)
     box(0.31, 0.581, -0.494, 0.178, 0.017, 0.023, rubber, 0.002)
@@ -374,10 +405,15 @@ export class Cabin {
       }
       add(geo, m, 0, 0, 0.0215, parent)
     }
-    rod([0.276, 1.522, -0.66], [0.276, 1.397, -0.61], 0.017, black)
+    rod([0.276, 1.522, -0.59], [0.276, 1.397, -0.61], 0.017, black)
     mirror(0.276, 1.399, -0.61, 0.236, 0.065, 0)
-    mirror(-0.78, 1.091, -0.837, 0.191, 0.107, 0.52)
-    mirror(1.197, 1.041, -0.76, 0.191, 0.107, -0.64)
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? leftDoor : rightDoor
+      const mount = x + side * 0.19
+      const z = side < 0 ? -0.794 : -0.704
+      rod([x, 0.967, -0.704], [mount, 1.008, z - 0.01], 0.021, rubber)
+      mirror(mount, 1.078, z, 0.191, 0.107, side < 0 ? 0.52 : -0.64)
+    }
     scene.traverse((mesh) => {
       if (!mesh.material?.isMeshPhongMaterial && !mesh.material?.isMeshStandardMaterial) return
       mesh.receiveShadow = true

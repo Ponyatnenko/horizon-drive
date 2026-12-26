@@ -17,7 +17,7 @@ a{color:#ffc16c}small{color:#ffc16c;letter-spacing:.2em}h1{line-height:1.2}p{col
 </style>
 <small>PONYATNENKO &nbsp; / &nbsp; ГОРИЗОНТ</small>
 <h1>Седан со стороны водителя</h1>
-<p>Перетащите разделитель по кадру. Слева версия cdcc3ff, справа обновлённая модель. Все ракурсы сняты в Калифорнии на Ultra.</p>
+<p>Перетащите разделитель по кадру. Слева версия до правок, справа обновлённая модель. Для боковых окон сравниваются кадры до и после подгонки торпеды. Все ракурсы сняты в Калифорнии на Ultra.</p>
 <nav id="views"></nav>
 <figure><img id="updated" alt="Новая модель"><img id="prior" alt="Прежняя модель"><div id="split"></div><input id="compare" type="range" aria-label="Сравнить автомобиль" value="35"><figcaption><b>До</b><b>После</b></figcaption></figure>
 <h2>Зимний лес до и после обновления</h2>
@@ -45,8 +45,8 @@ nav.children[start].click()
 }
 const stages=['day','evening','night'],labels=['День','Вечер','Ночь']
 choose('#times',labels,i=>{document.querySelector('#now').src='final0'+stages[i]+'.jpg';document.querySelector('#old').src='before0'+stages[i]+'.jpg'},1)
-choose('#views',['Левый борт','Спереди слева','Сзади слева','За рулём'],i=>{
-  const view=['LS','LF','LR','cabin'][i]
+choose('#views',['Левый борт','Спереди слева','Сзади слева','За рулём','Левое окно','Правое окно'],i=>{
+  const view=['LS','LF','LR','cabin','left','right'][i]
   for(const name of ['prior','updated'])document.getElementById(name).src=name+view+'.jpg'
 })
 for(const range of document.querySelectorAll('input[type="range"]')){
