@@ -26,6 +26,7 @@ export function light() {
   const uniforms = {}
   for (const [key, value] of Object.entries({
     shade: 0,
+    chase: 0,
     noiseTex: noise,
     grade: 0,
     quality: 1,

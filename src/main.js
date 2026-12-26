@@ -235,7 +235,7 @@ function render(dt) {
   if (exterior) {
     if (!ui.photo && car.speed > 1 && !drag)
       orbit = damp(orbit, Math.round(orbit / (2 * Math.PI)) * 2 * Math.PI, 1.6, dt)
-    sedan.update(renderer, world, car, u, t, dt)
+    sedan.update(renderer, world, car, u, t, optics.u.blade.value)
     const a = orbit - yaw
     const target = sedan.root.position
     const radius = distance * Math.cos(elevation)
@@ -247,7 +247,9 @@ function render(dt) {
     camera.updateProjectionMatrix()
   }
   optics.u.pan.value = pan
+  u.chase.value = Number(exterior)
   optics.draw(renderer, world, camera)
+  u.chase.value = 0
 
   if (!exterior) cabin.draw(renderer, world, camera, car, u, dt, quality, shake, pan)
   ui.update(car, u.beams.value)

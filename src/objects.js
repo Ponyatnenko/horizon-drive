@@ -75,10 +75,18 @@ export function objects(u) {
   const billboard = /*glsl*/ `
     varying vec3 p,base;
     varying vec2 st;
-    uniform float clockT;
+    uniform float clockT,chase;uniform vec3 eye;
     void main(){
       vec3 center=instanceMatrix[3].xyz;
       vec2 delta=cameraPosition.xz-center.xz;
+      // Cull vegetation cards crossing the sight line from the orbit camera.
+      if(chase>.5){
+        vec2 ray=eye.xz-cameraPosition.xz;
+        float t=clamp(dot(-delta,ray)/max(.01,dot(ray,ray)),0.,1.);
+        if(t<.93&&length(delta+t*ray)<1.34+abs(instanceMatrix[0].x)*.48){
+          gl_Position=vec4(2.,2.,2.,1.);return;
+        }
+      }
       vec3 side=normalize(vec3(delta.y,0.,-delta.x));
       p=center+side*position.x*abs(instanceMatrix[0].x)+vec3(0.,position.y*instanceMatrix[1].y,0.);
       float phase=dot(center.xz,vec2(.49,.23));
@@ -119,7 +127,14 @@ export function objects(u) {
     uniforms: u,
     vertexShader: `
       varying vec3 p,base;varying vec2 st;
+      uniform float chase; uniform vec3 eye;
       void main(){
+        vec2 ray=eye.xz-cameraPosition.xz;
+        vec2 delta=instanceMatrix[3].xz-cameraPosition.xz;
+        float t=dot(delta,ray)/max(.01,dot(ray,ray));
+        if(chase>.5&&t>0.&&t<.84&&length(delta-t*ray)<2.24*t+.2){
+          gl_Position=vec4(2.,2.,2.,1.);return;
+        }
         p=(instanceMatrix*vec4(position,1.)).xyz;
         st=uv;
         base=instanceColor;
