@@ -16,6 +16,7 @@ export class Optics {
     this.scene = new T.Scene()
     this.camera = new T.Camera()
     this.u = {
+      outside: { value: 0 },
       pan: { value: 0 },
       blade: { value: 0 },
       speed: { value: 0 },
@@ -38,7 +39,7 @@ export class Optics {
           vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
           fragmentShader: `
       uniform sampler2D frame,film;
-      uniform float exposure,mode,gain,t,quality,blade,speed,pan;
+      uniform float outside,exposure,mode,gain,t,quality,blade,speed,pan;
       uniform vec2 px;
       varying vec2 v;
       vec3 linearAt(vec2 uv){vec3 a=texture2D(frame,uv).rgb;return a*a;}
@@ -48,7 +49,7 @@ export class Optics {
         vec2 uv=v-d*r*(mode==2.?.097:mode==1.?.031:0.);
         vec2 windowUV=vec2(v.x+tan(pan)*px.x/px.y*.74,v.y);
         vec4 glass=texture2D(film,clamp(windowUV,0.,1.));
-        float mask=min(.63,glass.a)*gain*(1.-smoothstep(.46,.5,abs(windowUV.x-.5)));
+        float mask=(1.-outside)*min(.63,glass.a)*gain*(1.-smoothstep(.46,.5,abs(windowUV.x-.5)));
         vec2 slope=vec2(dFdx(mask),dFdy(mask));
         vec3 c=linearAt(uv+slope*.017);
         if(quality>0.){
@@ -78,7 +79,7 @@ export class Optics {
         float len=dot(delta,axis);
         float side=dot(delta,vec2(-axis.y,axis.x));
         float bladeDist=abs(side)-mix(2.3,3.4,step(74.,len));
-        if(len>0. && len<383.)c=mix(c,vec3(.034+.12*smoothstep(1.,3.,side)),1.-smoothstep(-.6,.6,bladeDist));
+        if(outside==0. && len>0. && len<383.)c=mix(c,vec3(.034+.12*smoothstep(1.,3.,side)),1.-smoothstep(-.6,.6,bladeDist));
         gl_FragColor=vec4(c*(1.-r*(.16+.15*mode)),1.);
       }`,
         }),
@@ -99,6 +100,7 @@ export class Optics {
     this.wiping = true
   }
   update(dt, opt, car, u, events) {
+    if (dt === 0) return
     const c = this.ctx,
       id = car.road.id
     const amount = opt.glass / 100
@@ -204,8 +206,7 @@ export class Optics {
     this.u.mode.value = opt.lens
     this.u.quality.value = opt.quality
     this.u.t.value = u.clockT.value
-    const ambient =
-      car.road.id === 0 && u.tod.value !== 0 ? 0.061 * Math.cos(((car.s - 21) * Math.PI) / 12) : 0
+    const ambient = u.tod.value !== 0 ? 0.085 * u.lampWarmth.value : 0
     this.u.exposure.value = damp(
       this.u.exposure.value,
       clamp([0.98, 1.08, 1.21][u.tod.value] - ambient + u.shade.value * 0.07, 0.8, 1.35),

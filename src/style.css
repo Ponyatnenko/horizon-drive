@@ -686,3 +686,36 @@ select {
     font-size: 11px;
   }
 }
+#photoBar {
+  position: fixed;
+  bottom: 4vh;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #0c131ee8;
+  backdrop-filter: blur(18px);
+  border: var(--line);
+  border-radius: 18px;
+  padding: 7px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+#photoBar span {
+  color: #bdd0dc;
+}
+#photoBar button {
+  padding: 11px 16px;
+  font-weight: 750;
+}
+#savePhoto {
+  color: #14181a;
+  background: var(--accent);
+  border-radius: 12px;
+}
+@media (max-width: 560px) {
+  #photoBar span {
+    display: none;
+  }
+}

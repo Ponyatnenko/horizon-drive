@@ -23,8 +23,10 @@ const help = [
   ['Тормоз и задний ход', 'S', '↓'],
   ['Руль', 'A D', '← →'],
   ['Ручник', 'Space'],
-  ['Фары', 'L'],
+  ['Фары · ближний, дальний, выкл.', 'L'],
   ['Дворник', 'V'],
+  ['Камера из салона / снаружи', 'C'],
+  ['Снаружи · расстояние', 'Колесо мыши'],
   ['Сменить освещение', 'T'],
   ['Начать заново', 'R'],
   ['Скрыть интерфейс', 'H'],
@@ -59,7 +61,7 @@ export function createUI(actions) {
       </section>
     </main>
     <div id="hud" hidden>
-      <div id="driveTools">${btn('pause', 'pause', 'Пауза')}${btn('lamp', 'lights', 'Фары')}${btn('wipe', 'wipe', 'Дворник · V')}</div>
+      <div id="driveTools">${btn('pause', 'pause', 'Пауза')}${btn('lamp', 'lights', 'Фары')}${btn('wipe', 'wipe', 'Дворник · V')}${btn('camera', 'camera', 'Сменить камеру · C')}</div>
       <div id="speed"><small id="gear"></small><strong id="kmh">0</strong><span>км/ч</span></div>
       <div id="touch">
         <div><button data-code="KeyA" aria-label="Влево">${svg('left')}</button><button data-code="KeyD" aria-label="Вправо">${svg('next')}</button></div>
@@ -67,9 +69,11 @@ export function createUI(actions) {
       </div>
     </div>
     <div id="notice" role="status"></div>
+    <section id="photoBar" hidden><button id="leavePhoto">Назад</button><span>Потяните для обзора</span><button id="savePhoto">Сохранить PNG</button></section>
     <dialog id="paused" aria-labelledby="pauseHeading">
       <small id="journey"></small><h2 id="pauseHeading">Пауза</h2>
       <button id="resume">Продолжить ${svg('right')}</button>
+      <button id="photo">Фоторежим ${svg('camera')}</button>
       <button id="adjust">Настройки ${svg('settings')}</button>
       <button id="keys">Управление ${svg('keyboard')}</button>
       <button id="again">Начать заново ${svg('refresh')}</button>
@@ -98,6 +102,8 @@ export function createUI(actions) {
               `<label for="${id}">${name}</label><input type="range" id="${id}" min="0" max="100">`,
           )
           .join('')}
+        <label for="fov">Угол обзора <output id="degrees"></output></label>
+        <input id="fov" type="range" min="54" max="84" step="1">
         <label for="shake">Движение камеры</label>
         <input id="shake" type="range" min="0" max="100">
       </section>
@@ -117,8 +123,10 @@ export function createUI(actions) {
     environment: 82,
     road: 80,
     impact: 80,
+    fov: 68,
     shake: 80,
     muted: false,
+    photo: false,
     playing: false,
     current: -1,
   }
@@ -126,7 +134,7 @@ export function createUI(actions) {
     Object.assign(ui, JSON.parse(localStorage.getItem('horizon.options') || '{}'))
   } catch {}
   const save = () => {
-    const { playing, current, route, time, update, ...prefs } = ui
+    const { photo, playing, current, route, time, update, ...prefs } = ui
     try {
       localStorage.setItem('horizon.options', JSON.stringify(prefs))
     } catch {}
@@ -146,6 +154,7 @@ export function createUI(actions) {
       svg(ui.route === 3 && ui.time === 2 ? 'moon' : icon) + (n < 0 ? '−' : '+') + Math.abs(n) + ' °C'
     $('cover').style.backgroundImage = 'url(' + artwork(ui.route === 4 ? 'jungle' : ui.route) + ')'
     $('cover').className = ['day', '', 'night'][ui.time]
+    $('degrees').value = ui.fov + '°'
     pick('routes', ui.route)
     pick('times', ui.time)
     pick('graphics', ui.quality)
@@ -173,7 +182,7 @@ export function createUI(actions) {
       save()
     }
   }
-  for (const id of ['volume', 'shake', ...Object.keys(levels)]) {
+  for (const id of ['volume', 'fov', 'shake', ...Object.keys(levels)]) {
     $(id).value = ui[id]
     $(id).oninput = (e) => {
       ui[id] = Number(e.target.value)
@@ -244,6 +253,16 @@ export function createUI(actions) {
     $('hud').hidden = true
     $('paused').showModal()
   }
+  function photo(start) {
+    ui.photo = start
+    $('photoBar').hidden = !start
+    if (start) $('paused').close()
+    actions.photo(start)
+    if (!start) $('paused').showModal()
+  }
+  $('photo').onclick = () => photo(true)
+  $('leavePhoto').onclick = () => photo(false)
+  $('savePhoto').onclick = actions.capture
   $('resume').onclick = () => play()
   $('adjust').onclick = () => dialog(false)
   $('keys').onclick = () => dialog(true)
@@ -263,7 +282,15 @@ export function createUI(actions) {
   }
   $('pause').onclick = pause
   $('wipe').onclick = actions.wipe
-  $('lamp').onclick = actions.lights
+  const view = () => {
+    const outside = actions.view()
+    $('camera').classList.toggle('on', outside)
+    $('wipe').hidden = outside
+    notice(outside ? 'Вид снаружи · потяните для обзора' : 'Вид из салона')
+  }
+  $('camera').onclick = view
+  const lights = () => notice(['Фары выключены', 'Ближний свет', 'Дальний свет'][actions.lights()])
+  $('lamp').onclick = lights
   $('start').onclick = () => play()
   $('reset').onclick = () => play(true)
   for (const b of document.querySelectorAll('[data-code]')) {
@@ -280,16 +307,24 @@ export function createUI(actions) {
   addEventListener('keydown', (e) => {
     if ($('modal').open || e.metaKey || e.altKey || e.ctrlKey) return
     if (e.repeat || $('paused').open) return
+    if (ui.photo) {
+      if (e.code === 'Escape') {
+        e.preventDefault()
+        photo(false)
+      }
+      return
+    }
     if (e.code === 'KeyF') fullscreen()
     else if (e.code === 'KeyM') mute()
     else if (ui.playing) {
       if (e.code === 'Escape') pause()
+      else if (e.code === 'KeyC') view()
       else if (e.code === 'KeyV') actions.wipe()
       else if (e.code === 'KeyR') {
         actions.restart()
         notice('С начала маршрута')
       } else if (e.code === 'KeyH') $('hud').hidden = !$('hud').hidden
-      else if (e.code === 'KeyL') actions.lights()
+      else if (e.code === 'KeyL') lights()
       else if (e.code === 'KeyT') {
         ui.time = (ui.time + 1) % 3
         actions.time(ui.time)

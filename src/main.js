@@ -1,3 +1,4 @@
+import { Sedan } from './sedan.js'
 import { Optics } from './optics.js'
 import { Spray } from './spray.js'
 import { Tracks } from './tracks.js'
@@ -17,6 +18,7 @@ document.body.prepend(renderer.domElement)
 const u = light(),
   world = new World(u),
   particles = weather(u)
+world.weather = particles
 world.scene.add(particles)
 const optics = new Optics(renderer),
   spray = new Spray(world.scene)
@@ -33,15 +35,41 @@ let keys = {},
   look = 0,
   ratio = 1
 const canvas = renderer.domElement
+let savedView = null
+let exterior = false,
+  sedan,
+  orbit = 0.58,
+  elevation = 0.28,
+  distance = 6.25
+function view() {
+  exterior = !exterior
+  if (!sedan) sedan = new Sedan(world, u)
+  sedan.root.visible = false
+  sedan.next = 0
+  cabin.nextMirror = 0
+  cabin.turn = 0
+  releaseLook()
+  pan = 0
+  orbit = 0.58
+  return exterior
+}
+canvas.onwheel = (e) => {
+  if ((ui.playing || ui.photo) && exterior) distance = clamp(distance + e.deltaY * 0.007, 4.4, 9)
+}
 let drag = null,
   pan = 0,
   targetPan = 0
 canvas.onpointerdown = (e) => {
-  if (!ui.playing || drag) return
+  if ((!ui.playing && !ui.photo) || drag) return
   canvas.setPointerCapture(e.pointerId)
-  drag = { id: e.pointerId, x: e.clientX, pan }
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, orbit, elevation, pan }
 }
 canvas.onpointermove = (e) => {
+  if (drag?.id === e.pointerId && exterior) {
+    orbit = drag.orbit + ((e.clientX - drag.x) * 6) / innerWidth
+    elevation = clamp(drag.elevation + ((e.clientY - drag.y) * 2) / innerHeight, 0.034, 1.27)
+    return
+  }
   if (drag?.id === e.pointerId)
     targetPan = clamp(drag.pan + ((e.clientX - drag.x) * 1.45) / innerWidth, -0.69, 0.67)
 }
@@ -63,9 +91,10 @@ function resize() {
 }
 addEventListener('resize', () => {
   // Preserve the last presented frame while paused.
-  if (ui.playing) resize()
+  if (ui.playing || ui.photo) resize()
 })
 function time(value) {
+  if (sedan) sedan.next = 0
   setLight(u, car.road, value)
   u.beams.value = Number(value !== 0)
   world.shadowFrom = Infinity
@@ -79,6 +108,8 @@ function restart() {
   optics.reset()
   spray.reset()
   car.reset()
+  t = 0
+  if (sedan) sedan.next = 0
   sum = 0
   look = 0
   keys = {}
@@ -87,6 +118,34 @@ function restart() {
   cabin.lean = 0
 }
 const ui = createUI({
+  view,
+  photo(start) {
+    if (start) {
+      savedView = { exterior, orbit, elevation, distance }
+      if (!exterior) view()
+      resize()
+      orbit = 0.72
+      elevation = 0.21
+      distance = 5.95
+    } else if (savedView) {
+      if (!savedView.exterior) view()
+      ;({ orbit, elevation, distance } = savedView)
+      savedView = null
+      releaseLook()
+      render(0)
+    }
+  },
+  capture() {
+    render(0)
+    canvas.toBlob((blob) => {
+      if (!blob) return
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = 'Horizon-' + car.road.id + '-' + Math.round(car.distance) + 'm.png'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 15000)
+    })
+  },
   wipe() {
     optics.wipe()
   },
@@ -123,10 +182,12 @@ const ui = createUI({
     audio.volume(amount)
   },
   lights() {
-    u.beams.value = 1 - u.beams.value
+    u.beams.value = (u.beams.value + 1) % 3
+    return u.beams.value
   },
   settings(opt) {
     car.assist = opt.assist
+    if (quality !== opt.quality) world.shadowFrom = Infinity
     quality = u.quality.value = opt.quality
     audio.mix(opt)
   },
@@ -156,27 +217,41 @@ function render(dt) {
     car.roll * shake + r.bank(s),
     'YXZ',
   )
-  camera.fov = 68 + clamp((car.speed - 14) / 27) * 6 + clamp(1.38 - camera.aspect) * 14
+  camera.fov = ui.fov + clamp((car.speed - 14) / 27) * 6 + clamp(1.38 - camera.aspect) * 14
   camera.updateProjectionMatrix()
   u.eye.value.copy(camera.position)
   u.facing.value.set(Math.sin(yaw), -Math.cos(yaw))
   u.grade.value = r.grade(s) * Math.cos(yaw) + r.bank(s) * Math.sin(yaw) + car.pitch
-  const lamp = 21 + 192 * Math.round((s - 21) / 192)
-  u.lamp.value.set(r.x(lamp) + 4, r.height(lamp) + 6.5, -lamp)
   u.clockT.value = t
   world.update(car, quality)
-  tracks.update(car)
+  world.maps.update(dt)
+  tracks.update(car, t)
   const events = car.events
   for (const e of events) if (e.type === 'hit') audio.impact(e)
   spray.update(dt, events)
   optics.update(dt, ui, car, u, events)
   events.length = 0
+  optics.u.outside.value = Number(exterior)
+  if (exterior) {
+    if (!ui.photo && car.speed > 1 && !drag)
+      orbit = damp(orbit, Math.round(orbit / (2 * Math.PI)) * 2 * Math.PI, 1.6, dt)
+    sedan.update(renderer, world, car, u, t, dt)
+    const a = orbit - yaw
+    const target = sedan.root.position
+    const radius = distance * Math.cos(elevation)
+    const x = target.x + Math.sin(a) * radius,
+      z = target.z + Math.cos(a) * radius
+    camera.position.set(x, Math.max(r.y(-z, x) + 0.38, target.y + 0.81 + Math.sin(elevation) * distance), z)
+    camera.lookAt(target.x, target.y + 0.79, target.z)
+    camera.fov = clamp(40 + Math.max(0, 1.47 - camera.aspect) * 47 + car.speed * 0.32, 40, 100)
+    camera.updateProjectionMatrix()
+  }
   optics.u.pan.value = pan
   optics.draw(renderer, world, camera)
 
-  cabin.draw(renderer, world, camera, car, u, dt, quality, shake, pan)
+  if (!exterior) cabin.draw(renderer, world, camera, car, u, dt, quality, shake, pan)
   ui.update(car, u.beams.value)
-  audio.update(car, t)
+  if (dt > 0) audio.update(car, t)
 }
 function loop(now) {
   if (ui.playing) {
@@ -190,6 +265,7 @@ function loop(now) {
     }
     render(dt)
   }
+  if (ui.photo) render(0)
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)

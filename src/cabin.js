@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { tile } from './materials.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { texture, gauge, trim } from './instruments.js'
 import { clamp, damp } from './road.js'
@@ -33,13 +34,33 @@ export class Cabin {
     const mat = (color, map = null, specular = 0x1e1e1e) =>
       new T.MeshPhongMaterial({ color, map, specular, shininess: 24 })
     const basic = (color, map = null) => new T.MeshBasicMaterial({ color, map })
-    const leather = mat(0xffffff, trim()),
+    const hide = tile('leather_red_02-nor_gl')
+    hide.repeat.set(3, 1.2)
+    const leather = new T.MeshStandardMaterial({
+        map: trim(),
+        normalMap: hide,
+        normalScale: new T.Vector2(0.58, 0.58),
+        roughness: 0.67,
+      }),
       rubber = mat(0x17181c),
       black = mat(0x08090a),
-      chrome = mat(0xb7b6b5, null, 0xffffff)
+      chrome = new T.MeshStandardMaterial({ color: 0xdad8cf, metalness: 0.54, roughness: 0.23 })
     leather.bumpMap = leather.map
     leather.bumpScale = 0.00048
-    const wood = mat(0xffffff, trim(true), 0x6a4830)
+    const wood = new T.MeshPhysicalMaterial({
+      map: trim(true),
+      roughness: 0.44,
+      clearcoat: 0.81,
+      clearcoatRoughness: 0.22,
+    })
+    const instrumentGlass = new T.MeshPhongMaterial({
+      color: 0x23334c,
+      transparent: true,
+      opacity: 0.082,
+      specular: 0xd8eaff,
+      shininess: 95,
+      depthWrite: false,
+    })
     const add = (g, m, x, y, z, parent = scene) => {
       const mesh = new T.Mesh(g, m)
       mesh.position.set(x, y, z)
@@ -98,6 +119,18 @@ export class Cabin {
         vec3 c=ambient*.07+mix(mist,refl,.83)*(.44-.21*(p.z+2.));
         c+=sunlight*pow(max(0.,1.-abs(x-sun.x)*1.6),9.)*.14;
         c+=.26*ambient*exp(-rib*123.);
+        for(int j=0;j<5;j++){
+          vec3 delta=street[j]-eye;
+          vec2 axis=vec2(-facing.y,facing.x);
+          vec2 center=vec2(dot(axis,delta.xz)*.105+.26,dot(facing,delta.xz)*.059-1.58);
+          vec2 blur=(p.xz-center)*vec2(3.6,1.65);
+          if(tod!=0.)c+=vec3(1.,.54,.19)*exp(-dot(blur,blur))*.45*step(-100.,delta.y);
+        }
+        if(region<1.5){
+          float grit=n(p.xz*249.);
+          float mask=smoothstep(.71,.97,grit)*smoothstep(.46,.77,fb(p.xz*3.))*sat(clockT*.014);
+          c=mix(c,region==0.?ambient:vec3(.12,.092,.08),mask);
+        }
         c*=1.-.7*smoothstep(.70,.96,edge);
         c+=ambient*.22*exp(-abs(edge-.714-.018*p.z)*150.);
         c*=1.-.77*exp(-abs(edge-.729-.018*p.z)*180.);
@@ -169,6 +202,15 @@ export class Cabin {
       this.dials.push(face)
       add(new T.CircleGeometry(r, 64), face, x, y, z)
       add(new T.TorusGeometry(r + 0.001, 0.0017, 8, 64), mat(0x655f55), x, y, z)
+      const cap = add(
+        new T.SphereGeometry(r, 36, 9, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        instrumentGlass,
+        x,
+        y,
+        z + 0.005,
+      )
+      cap.rotation.x = Math.PI * 0.5
+      cap.scale.y = 0.052
       if (type === 2) continue
       const pivot = new T.Group()
       scene.add(pivot)
@@ -287,7 +329,7 @@ export class Cabin {
     mirror(-0.78, 1.091, -0.837, 0.191, 0.107, 0.52)
     mirror(1.197, 1.041, -0.76, 0.191, 0.107, -0.64)
     scene.traverse((mesh) => {
-      if (!mesh.material?.isMeshPhongMaterial) return
+      if (!mesh.material?.isMeshPhongMaterial && !mesh.material?.isMeshStandardMaterial) return
       mesh.receiveShadow = true
       mesh.castShadow = mesh.geometry.type === 'CylinderGeometry' || mesh.parent === wheel
     })
@@ -339,15 +381,13 @@ export class Cabin {
     this.needles[0].rotation.z = 2.29 - (4.58 * car.speed * 3.6) / 240
     this.needles[1].rotation.z = 2.29 - (4.58 * car.rpm) / 7000
     this.indicator.visible = !!u.beams.value
+    this.indicator.material.color.set(u.beams.value === 2 ? 0x4cbcff : 0x6df490)
     this.light.intensity = [2.6, 1.6, 0.48][u.tod.value]
     const flame =
       car.road.id === 1
         ? 0.6 + 0.27 * Math.sin(car.s * 0.36 + u.clockT.value * 3.1) + 0.1 * Math.sin(13 * u.clockT.value)
         : 0
-    const warm =
-      u.tod.value !== 0 && car.road.id === 0
-        ? Math.exp(-0.025 * (car.s - 21 - 24 * Math.round((car.s - 21) / 24)) ** 2)
-        : 0
+    const warm = u.tod.value !== 0 ? u.lampWarmth.value : 0
     this.light.color.setRGB(1, 0.85 - 0.48 * flame - 0.4 * warm, 0.74 - 0.57 * flame - 0.39 * warm)
     this.light.intensity += 1.4 * warm + 1.13 * flame
     for (const m of this.dials)
