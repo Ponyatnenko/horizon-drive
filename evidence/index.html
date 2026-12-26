@@ -22,10 +22,14 @@ a{color:#ffc16c}small{color:#ffc16c;letter-spacing:.2em}h1{line-height:1.2}p{col
 <figure><img id="now" alt="Обновлённая версия"><img id="old" alt="Исходная версия"><div id="bar"></div><input type="range" aria-label="Сравнить кадры" value="50"><figcaption><b>До</b><b>После</b></figcaption></figure>
 <h2>Пять маршрутов</h2><nav id="routes"></nav>
 <section id="photos"></section>
+<h2>Кузов и свет</h2>
+<p>Кадры из фоторежима. Выберите маршрут выше, чтобы увидеть седан в другом окружении.</p>
+<a id="carLink"><img id="car" alt="Внешний вид автомобиля"></a>
 <h2>За рулём</h2><p>Записи игрового холста без звука и экранных кнопок. В конце зимней поездки включён ручник.</p>
 <section>
 <div>До обновления<video controls muted playsinline src="before.webm"></video></div>
 <div>После обновления<video controls muted playsinline src="after.webm"></video></div>
+<div>Внешняя камера<video controls muted playsinline src="sedan.webm"></video></div>
 <div>Джунгли<video controls muted playsinline src="rain.webm"></video></div>
 </section>
 <p><a href="../Горизонт.html">Открыть игру ↗</a></p>
@@ -38,6 +42,6 @@ nav.children[start].click()
 const stages=['day','evening','night'],labels=['День','Вечер','Ночь']
 choose('#times',labels,i=>{document.querySelector('#now').src='final0'+stages[i]+'.jpg';document.querySelector('#old').src='before0'+stages[i]+'.jpg'},1)
 document.querySelector('input').oninput=e=>{document.querySelector('#bar').style.left=e.target.value+'%';document.querySelector('#old').style.clipPath='inset(0 '+(100-e.target.value)+'% 0 0)'}
-choose('#routes',['Зимний лес','Леса Канады','Русская осень','Калифорния','Джунгли'],i=>{document.querySelector('#photos').innerHTML=stages.map((v,j)=>'<div><p>'+labels[j]+'</p><a href="final'+i+v+'.jpg"><img src="final'+i+v+'.jpg" alt="'+labels[j]+'"></a></div>').join('')},4)
+choose('#routes',['Зимний лес','Леса Канады','Русская осень','Калифорния','Джунгли'],i=>{document.querySelector('#carLink').href=document.querySelector('#car').src='../screenshots/exterior'+i+'.jpg';document.querySelector('#photos').innerHTML=stages.map((v,j)=>'<div><p>'+labels[j]+'</p><a href="final'+i+v+'.jpg"><img src="final'+i+v+'.jpg" alt="'+labels[j]+'"></a></div>').join('')},4)
 </script>
 </html>
