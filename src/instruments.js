@@ -20,9 +20,13 @@ export function trim(wood = false) {
         y = (i / w) | 0
       const line = y + 5 * sin(x * 0.023 + y * 0.07) + 3 * sin(x * 0.02) + 4 * sin(0.034 * y)
       const v = wood
-        ? 75 + 8 * sin(line) + 11 * sin(line * 0.58) + 17 * sin(line * 0.124) + rand() * 13
-        : 22 + rand() ** 3 * 16
-      data.data.set(wood ? [v * 1.35, v * 0.69, v * 0.32, 255] : [v, v * 1.03, v * 1.11, 255], i * 4)
+        ? 74 +
+          5 * sin(line * 0.94) +
+          7 * sin(line * 0.48 + 1.5 * sin(0.034 * x)) +
+          17 * sin(line * 0.124) +
+          rand() * 10
+        : 29 + rand() ** 3 * 24
+      data.data.set(wood ? [v * 1.28, v * 0.68, v * 0.36, 255] : [v, v * 1.03, v * 1.11, 255], i * 4)
     }
     c.putImageData(data, 0, 0)
     if (wood) {
@@ -71,14 +75,9 @@ export function gauge(type) {
         c.restore()
         if (big) label(type ? i / 5 : i * 5, Math.sin(a) * 163, -Math.cos(a) * 163, 31)
       }
-      label(type ? '1/min × 1000' : 'km/h', 0, 62, 20)
+      label(type ? '1/min × 1000' : 'km/h', 0, 57, 20)
       if (!type) {
-        for (let i = 0; i < 6; i++) {
-          c.fillStyle = '#070808'
-          c.fillRect(-74 + i * 25, -88, 23, 36)
-          label('128904'[i], -63 + i * 25, -69, 25)
-        }
-        label('0 0 0 0', 0, 122, 22)
+        label('H O R I Z O N', 0, -86, 16)
       } else {
         c.save()
         c.translate(0, 125)
@@ -119,4 +118,50 @@ export function gauge(type) {
       label('OIL', 91, 13, 22)
     }
   })
+}
+
+// The rolling counter, transmission and beam indicator share one tiny texture.
+// Redraw it only when the displayed values change.
+export function tripDisplay() {
+  const map = texture(384, 96, () => {})
+  const ctx = map.image.getContext('2d')
+  let previous = ''
+  function update(car, beams, night) {
+    const gear = car.reverse ? 'R' : 'D' + car.gear
+    const km = (Math.floor(car.distance / 100) / 10).toFixed(1).padStart(5, '0')
+    const state = gear + km + beams + night
+    if (previous === state) return
+    previous = state
+    const c = ctx
+    c.fillStyle = '#070808'
+    c.fillRect(0, 0, 384, 96)
+    c.fillStyle = night ? '#ffba62' : '#f9edcf'
+    c.font = 'bold 66px Arial'
+    c.textAlign = 'center'
+    c.fillText(gear, 51, 71)
+    c.fillStyle = '#393735'
+    c.fillRect(101, 9, 4, 78)
+    let x = 131
+    c.font = 'bold 59px monospace'
+    for (const ch of km) {
+      c.fillStyle = night ? '#ffaa52' : '#f6e7c9'
+      c.fillText(ch, x, 69)
+      x += ch === '.' ? 16 : 37
+    }
+    if (beams) {
+      c.lineWidth = 5
+      c.strokeStyle = beams === 2 ? '#56aeff' : '#59e493'
+      c.beginPath()
+      c.moveTo(347, 27)
+      c.bezierCurveTo(383, 25, 383, 72, 347, 70)
+      c.closePath()
+      for (let i = 0; i < 4; i++) {
+        c.moveTo(341, 29 + 12 * i)
+        c.lineTo(317, (beams === 2 ? 29 : 37) + 12 * i)
+      }
+      c.stroke()
+    }
+    map.needsUpdate = true
+  }
+  return { map, update }
 }

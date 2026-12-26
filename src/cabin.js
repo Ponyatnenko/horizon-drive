@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { tile } from './materials.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { texture, gauge, trim } from './instruments.js'
+import { texture, gauge, trim, tripDisplay } from './instruments.js'
 import { clamp, damp } from './road.js'
 import { common } from './light.js'
 
@@ -42,7 +42,7 @@ export class Cabin {
         normalScale: new T.Vector2(0.58, 0.58),
         roughness: 0.67,
       }),
-      rubber = mat(0x17181c),
+      rubber = mat(0x24262a),
       black = mat(0x08090a),
       chrome = new T.MeshStandardMaterial({ color: 0xdad8cf, metalness: 0.54, roughness: 0.23 })
     leather.bumpMap = leather.map
@@ -159,6 +159,9 @@ export class Cabin {
     box(0.31, 0.849, -0.581, 2.56, 0.012, 0.074, rubber)
     box(0.31, 0.733, -0.58, 2.56, 0.013, 0.072, black)
     box(0.31, 0.668, -0.593, 2.54, 0.132, 0.066, leather, 0.022)
+    const satin = mat(0x817c70)
+    box(0.31, 0.849, -0.542, 2.5, 0.003, 0.005, satin, 0.001)
+    box(0.31, 0.734, -0.543, 2.5, 0.002, 0.004, satin, 0.001)
     box(0.68, 0.788, -0.542, 0.112, 0.026, 0.014, rubber, 0.005)
     for (const [x, w] of [
       [-0.36, 0.132],
@@ -171,6 +174,10 @@ export class Cabin {
       for (let i = -3; i <= 3; i++) box(x, 0.88 + i * 0.0094, -0.557, w - 0.005, 0.004, 0.009, rubber, 0.001)
       for (let i = -2; i <= 2; i++) box(x + w * 0.16 * i, 0.88, -0.556, 0.003, 0.073, 0.006, rubber)
       box(x, 0.88, -0.548, 0.024, 0.009, 0.012, rubber, 0.002)
+      box(x, 0.882, -0.541, 0.019, 0.002, 0.002, satin)
+      box(x, 0.922, -0.565, w - 0.003, 0.002, 0.012, satin)
+      box(x, 0.845, -0.542, w * 0.45, 0.008, 0.009, black, 0.003)
+      box(x, 0.845, -0.536, 0.013, 0.004, 0.003, satin, 0.001)
     }
 
     for (let i = -2; i <= 2; i++) {
@@ -185,18 +192,20 @@ export class Cabin {
       m.transparent = true
       add(new T.PlaneGeometry(0.021, 0.022), m, 0.311 + i * 0.042, 0.793, -0.531)
     }
-    const dx = -0.073
+    const dx = -0.066
     box(dx, 0.935, -0.669, 0.456, 0.247, 0.242, leather, 0.093)
     box(dx, 0.94, -0.577, 0.412, 0.192, 0.088, black, 0.044)
+    this.trip = tripDisplay()
+    add(new T.PlaneGeometry(0.059, 0.01475), basic(0xffffff, this.trip.map), dx, 0.927, -0.5269)
     this.dials = []
     this.needles = []
     for (const [type, shift, r] of [
       [0, 0, 0.068],
-      [1, 0.127, 0.057],
-      [2, -0.127, 0.057],
+      [1, 0.1235, 0.053],
+      [2, -0.1235, 0.053],
     ]) {
       const x = dx + shift,
-        y = 0.957,
+        y = type === 0 ? 0.957 : 0.943,
         z = -0.528
       const face = basic(0xffffff, gauge(type))
       this.dials.push(face)
@@ -216,27 +225,60 @@ export class Cabin {
       scene.add(pivot)
       pivot.position.set(x, y, z + 0.002)
       this.needles.push(pivot)
-      box(0, r * 0.36, 0, 0.0021, r * 1.03, 0.001, basic(0xff9517), 0, pivot)
+      const needle = new T.Shape()
+      needle.moveTo(-0.00155, -r * 0.17)
+      needle.lineTo(0.00155, -r * 0.17)
+      needle.lineTo(0.0006, r * 0.905)
+      needle.lineTo(-0.0006, r * 0.905)
+      needle.closePath()
+      add(new T.ShapeGeometry(needle), basic(0xff9a24), 0, 0, 0, pivot)
+      add(new T.TorusGeometry(0.0076, 0.00095, 6, 24), chrome, x, y, z + 0.0031)
       add(new T.CircleGeometry(0.008, 24), rubber, x, y, z + 0.003)
     }
-    for (let i = -7; i <= 7; i++)
-      box(dx + 0.021 * i, 0.874, -0.529, 0.018, 0.012, 0.009, i === -4 ? basic(0xeb8422) : rubber, 0.001)
-    this.indicator = box(dx, 0.874, -0.523, 0.012, 0.006, 0.003, basic(0x6df490))
+    for (let i = -7; i <= 7; i++) box(dx + 0.021 * i, 0.874, -0.529, 0.018, 0.012, 0.009, rubber, 0.001)
+    for (const side of [-1, 1]) {
+      const x = dx + side * 0.172
+      box(x, 0.88, -0.522, 0.015, 0.015, 0.034, black, 0.006)
+      box(x, 0.88, -0.504, 0.013, 0.013, 0.003, chrome, 0.001)
+    }
     // Tilted steering column, horn pad and four spokes.
     box(dx - 0.157, 0.856, -0.44, 0.138, 0.018, 0.022, rubber, 0.006).rotation.z = 0.15
     box(dx - 0.226, 0.846, -0.44, 0.052, 0.025, 0.027, black, 0.008)
     const column = new T.Group()
     scene.add(column)
-    column.position.set(dx, 0.922, -0.457)
-    column.rotation.x = -0.31
+    column.position.set(dx * 0.84, 0.912, -0.419)
+    column.rotation.x = -0.358
     const wheel = (this.wheel = new T.Group())
     column.add(wheel)
-    add(new T.TorusGeometry(0.179, 0.0168, 20, 104), leather, 0, 0, 0, wheel)
-    const seam = new T.InstancedMesh(new T.BoxGeometry(0.0015, 0.004, 0.0016), mat(0x645345), 152)
+    const wrap = new T.TorusGeometry(0.179, 0.017, 20, 144)
+    const points = wrap.attributes.position
+    for (let i = 0; i < points.count; i++) {
+      const x = points.getX(i),
+        y = points.getY(i)
+      const radius = Math.hypot(x, y)
+      const angle = Math.atan2(y, Math.abs(x))
+      const grip = Math.exp(-((angle - 0.33) ** 2) / 0.038)
+      const groove = Math.exp(-((angle - 0.66) ** 2) / 0.00076)
+      const offset = (radius - 0.179) * (0.28 * grip - 0.07 * groove)
+      points.setXYZ(
+        i,
+        x * (1 + offset / radius),
+        y * (1 + offset / radius),
+        points.getZ(i) * (1 + 0.16 * grip - 0.11 * groove),
+      )
+    }
+    wrap.computeVertexNormals()
+    add(wrap, leather, 0, 0, 0, wheel)
+    add(new T.TorusGeometry(0.17, 0.0014, 7, 112), black, 0, 0, 0.014, wheel)
+    const seam = new T.InstancedMesh(new T.BoxGeometry(0.0015, 0.004, 0.0016), mat(0x998879), 152)
     const stitch = new T.Object3D()
     for (let i = 0; i < 152; i++) {
       const a = (i * Math.PI) / 76
-      stitch.position.set(0.171 * Math.cos(a), 0.171 * Math.sin(a), 0.0145)
+      stitch.position.set(
+        0.171 * Math.cos(a),
+        0.171 * Math.sin(a),
+        0.0157 + 0.0026 * Math.exp(-((Math.atan2(Math.sin(a), Math.abs(Math.cos(a))) - 0.33) ** 2) / 0.038),
+      )
       stitch.rotation.z = a + 0.32
       stitch.updateMatrix()
       seam.setMatrixAt(i, stitch.matrix)
@@ -256,11 +298,19 @@ export class Cabin {
         pos.setXYZ(i, x * (1 + 1.83 * y), y - 0.009 * (x / 0.1) ** 2, pos.getZ(i) - 0.012 * (x / 0.1) ** 2)
       }
       geo.computeVertexNormals()
-      add(geo, material, 0, -0.013, depth, wheel).scale.set(scale, scale, 0.65)
+      add(geo, material, 0, -0.025, depth, wheel).scale.set(scale, scale, 0.65)
     }
     pad(leather, 1.08, 0.009)
-    pad(rubber, 0.99, 0.015)
-    badge(0, 0.001, 0.041, 0.023, chrome, wheel)
+    pad(black, 1.02, 0.013)
+    pad(leather, 0.989, 0.015)
+    for (const side of [-1, 1]) {
+      const grip = box(side * 0.134, -0.001, 0.015, 0.053, 0.025, 0.008, rubber, 0.004, wheel)
+      grip.rotation.z = side * 0.18
+      for (let i = -1; i <= 1; i++)
+        box(side * 0.134, -0.001 + i * 0.005, 0.019, 0.026, 0.0013, 0.001, black, 0, wheel).rotation.z =
+          side * 0.18
+    }
+    badge(0, -0.001, 0.041, 0.023, chrome, wheel)
     // A tinted windshield with faint dust and reflected vent slats.
     const glass = new T.ShaderMaterial({
       uniforms: u,
@@ -380,8 +430,7 @@ export class Cabin {
     this.wheel.rotation.z = -car.angle * 14.2
     this.needles[0].rotation.z = 2.29 - (4.58 * car.speed * 3.6) / 240
     this.needles[1].rotation.z = 2.29 - (4.58 * car.rpm) / 7000
-    this.indicator.visible = !!u.beams.value
-    this.indicator.material.color.set(u.beams.value === 2 ? 0x4cbcff : 0x6df490)
+    this.trip.update(car, u.beams.value, u.tod.value !== 0)
     this.light.intensity = [2.6, 1.6, 0.48][u.tod.value]
     const flame =
       car.road.id === 1
