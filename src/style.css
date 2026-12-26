@@ -65,7 +65,7 @@ svg {
 #cover {
   z-index: -3;
   background-size: cover;
-  background-position: 55% 52%;
+  background-position: 82% 74%;
   transition: filter 0.6s;
   background-color: #15202e;
 }
@@ -263,8 +263,7 @@ h1 {
   position: absolute;
   inset: 0;
   z-index: -2;
-  background: url('./art/routes.webp') no-repeat;
-  background-size: 200% 200%;
+  background: 65% 55% / cover no-repeat;
   transition: transform 0.4s;
 }
 #routes button:hover .pic {
@@ -490,11 +489,9 @@ input {
     padding: 3.4dvh var(--pad) 4dvh;
   }
   #cover {
-    background-position: 72% 45%;
-    background-size: auto 78%;
-    background-repeat: no-repeat;
-    top: -18%;
-    bottom: 3%;
+    background-position: 94% center;
+    height: min(54dvh, 110vw);
+    mask-image: linear-gradient(black 78%, transparent);
   }
   .veil {
     background: linear-gradient(0deg, #080e15 34%, #080e15a6 52%, transparent 73%, #080e1566);
@@ -621,9 +618,6 @@ input {
   }
 }
 
-#routes button:last-child .pic {
-  background: url('./art/jungle.webp') center/cover !important;
-}
 #paused {
   width: min(360px, 90vw);
   padding: 26px;

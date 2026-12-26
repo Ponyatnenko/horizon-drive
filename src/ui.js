@@ -9,6 +9,7 @@ const data = [
   ['Калифорния', 'Малибу, США', 'Асфальт', 'sun', [29, 24, 17]],
   ['Джунгли', 'Монтеверде, Коста-Рика', 'Мокрый грунт', 'leaf', [26, 23, 19]],
 ]
+const covers = data.map((_, i) => `url("${artwork(i === 4 ? 'jungle' : i)}")`)
 const levels = {
   motor: 'Двигатель',
   road: 'Шины и дорога',
@@ -58,7 +59,7 @@ export function createUI(actions) {
         <div class="startrow"><button id="start"><span></span>${svg('right')}</button>${btn('reset', 'refresh', 'Начать заново')}</div>
       </section>
       <section id="routes" aria-label="Выбор маршрута">
-        ${data.map(([name], i) => choice(i, `<div class="pic" style="background-position:${(i % 2) * 100}% ${Math.floor(i / 2) * 100}%"></div><span>${name}</span><b>${svg('tick')}</b>`)).join('')}
+        ${data.map(([name], i) => choice(i, `<div class="pic"></div><span>${name}</span><b>${svg('tick')}</b>`)).join('')}
       </section>
     </main>
     <div id="hud" hidden>
@@ -141,6 +142,9 @@ export function createUI(actions) {
     } catch {}
     actions.settings(ui)
   }
+  $('routes').querySelectorAll('.pic').forEach((tile, i) => {
+    tile.style.backgroundImage = covers[i]
+  })
   const pick = (id, i) => {
     for (const [index, b] of [...$(id).children].entries())
       b.setAttribute('aria-pressed', String(index === i))
@@ -153,7 +157,7 @@ export function createUI(actions) {
     const n = temp[ui.time]
     $('temp').innerHTML =
       svg(ui.route === 3 && ui.time === 2 ? 'moon' : icon) + (n < 0 ? '−' : '+') + Math.abs(n) + ' °C'
-    $('cover').style.backgroundImage = 'url(' + artwork(ui.route === 4 ? 'jungle' : ui.route) + ')'
+    $('cover').style.backgroundImage = covers[ui.route]
     $('cover').className = ['day', '', 'night'][ui.time]
     $('degrees').value = ui.fov + '°'
     pick('routes', ui.route)
