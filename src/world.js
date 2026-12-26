@@ -1,3 +1,4 @@
+import { updateFire } from './wildfire.js'
 import { understory } from './forest.js'
 import { RoadReflection, reflectionLayer } from './reflections.js'
 import { SunDepth } from './sun-depth.js'
@@ -64,6 +65,7 @@ export class World {
       }
     } else if (r.id !== 2 && i % 4 === 0) lamps.push(start + 21)
     group.sources = []
+    group.fires = []
     for (const s of lamps) {
       const x = r.x(s) + 5.4
       solid(x, s, 0.11, 'metal')
@@ -81,7 +83,7 @@ export class World {
     for (const side of [-1, 1]) {
       const variation = random(start * 71 + side * 233 + 415)
       understory(start, r, b, side)
-      if (r.id === 1) burned(start, r, b, rand, side)
+      if (r.id === 1) burned(start, r, b, rand, side, group.fires)
       if (r.id === 2) village(start, r, b, rand, side, shadows, solid)
       const total = r.profile.count
       for (let j = 0; j < total; j++) {
@@ -222,13 +224,16 @@ export class World {
                 : 1.55
           const x = r.x(s) + side * (r.width + d)
           const h = autumn ? 0.29 + rng() * 0.49 : r.id === 1 ? 0.4 + rng() * 0.98 : 0.84 + rng() * 1.85
-          const y = r.y(s, x) + h * (autumn ? 0.27 : 0.115)
+          // Sink the root skirt into the downhill side of the coastal bank.
+          const ground = r.y(s, x)
+          const skirt = r.id === 3 ? Math.min(h * 0.43, Math.abs(ground - r.y(s, x - side * h * 0.65))) : 0
+          const y = ground + h * (autumn ? 0.27 : 0.115) - skirt * 0.5
           b.foliage.add(
             x,
             y,
             -s,
             h * (autumn ? 1.52 : 1.32),
-            h,
+            h + skirt,
             1,
             rng() > 0.5 ? 0xffeed9 : 0xcebc9a,
             rng() > 0.5 ? 0 : Math.PI,
@@ -355,6 +360,8 @@ export class World {
       }
     while (count < lamps.length) lamps[count++].set(0, -1000, 0)
     this.u.lampWarmth.value = warmth
+    if (car.road.id === 1) updateFire(this.u, this.parts, car.s)
+    else this.u.fireWarmth.value = 0
     if (Math.abs(car.s - this.shadowFrom) > 28 || Math.abs(car.x - this.u.shadowAt.value.x) > 54)
       this.shadows(car)
     const x = Math.floor(384 + 4.8 * (car.x - this.u.shadowAt.value.x))

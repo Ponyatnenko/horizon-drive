@@ -7,6 +7,8 @@ import { swept, impact, paneGeometry, pillar, pivotX, pivotY, paneWidth } from '
 import { Road } from '../src/road.js'
 import { light } from '../src/light.js'
 import { Spray } from '../src/spray.js'
+import { terrain } from '../src/surface.js'
+import { registerFlame, updateFire } from '../src/wildfire.js'
 
 test('Road mirror follows the tangent plane, reuses the frame and releases it at low quality', () => {
   const u = light(),
@@ -35,6 +37,9 @@ test('Road mirror follows the tangent plane, reuses the frame and releases it at
   const draw = () => mirror.draw(renderer, {}, camera, car, 1 / 60)
   draw()
   assert.equal(target, 'previous')
+  assert.equal(u.reflectionDepth.value, mirror.target.depthTexture)
+  assert.equal(u.reflectionClip.value.x, mirror.camera.near)
+  assert.equal(u.reflectionClip.value.y, mirror.camera.far)
   u.clockT.value += 0.016
   draw()
   assert.equal(calls, 1)
@@ -49,6 +54,7 @@ test('Road mirror follows the tangent plane, reuses the frame and releases it at
   draw()
   assert.ok(freed)
   assert.equal(u.reflectionMap.value, null)
+  assert.equal(u.reflectionDepth.value, null)
   assert.equal(u.reflectionOn.value, 0)
 })
 test('Crown mesh has depth and all roadside clusters regenerate identically in reverse', () => {
@@ -133,4 +139,58 @@ test('Tire spray reuses its particle pool, pauses and expires', () => {
   assert.equal(spray.pool[0].life, life)
   spray.update(2, [])
   assert.equal(spray.geo.drawRange.count, 0)
+})
+
+test('Reflection gradients follow grade and bank across wet chunk boundaries', () => {
+  for (const id of [0, 1, 2, 4]) {
+    const road = new Road(id)
+    const before = terrain(road, -48, 48)
+    const after = terrain(road, 0, 48)
+    const a = before.attributes.gradient
+    const b = after.attributes.gradient
+    const row = b.count / 49
+    for (let j = 0; j < row; j++) {
+      assert.equal(a.getX(a.count - row + j), b.getX(j))
+      assert.equal(a.getY(a.count - row + j), b.getY(j))
+    }
+    const center = Math.floor(row / 2)
+    assert.ok(Math.abs(b.getX(center) + road.bank(0)) < 1e-6)
+    assert.ok(Math.abs(b.getY(center) - road.grade(0) + road.bank(0) * road.slope(0)) < 1e-6)
+    assert.notEqual(b.getY(center), b.getY(center + 31 * row))
+    before.dispose()
+    after.dispose()
+  }
+})
+
+test('Fire lighting keeps the strongest source per bank and fades through negative and positive spans', () => {
+  const parts = new Map()
+  const u = light()
+  const slots = [...u.fires.value]
+  for (let i = -3; i <= 3; i++) {
+    const fires = []
+    parts.set(i, { fires })
+    for (let j = 0; j < 3; j++) {
+      const s = i * 48 + j * 16 + 8
+      for (const side of [-1, 1]) {
+        registerFlame(fires, i * 48, side, s, side * 8, 0, 9)
+        registerFlame(fires, i * 48, side, s + 1, side * 12, 0, 3)
+      }
+    }
+    assert.equal(fires.length, 6)
+    assert.ok(fires.every((v) => Math.abs(v.x) === 8))
+  }
+  const heat = (s) => {
+    u.eye.value.set(0, 1, -s)
+    updateFire(u, parts, s)
+    return u.fireWarmth.value
+  }
+  for (const s of [-48, -40, -8, 8, 40, 48]) {
+    assert.ok(heat(s) > 0 && heat(s) < 1)
+    assert.ok(Math.abs(heat(s - 0.001) - heat(s + 0.001)) < 0.001)
+  }
+  const first = heat(8)
+  u.clockT.value += 0.5
+  assert.notEqual(heat(8), first)
+  assert.equal(heat(1000), 0)
+  assert.ok(u.fires.value.every((v, i) => v === slots[i] && v.w === 0))
 })

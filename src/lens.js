@@ -42,13 +42,14 @@ const shafts =
     vec3 delta=unproject(v,texture2D(depthMap,v).r)-origin;
     float dist=length(delta);
     vec3 ray=delta/max(.001,dist);
-    float facingSun=pow(max(dot(sun,ray),0.),10.);
+    float facingSun=pow(sat(dot(sun,ray)),8.);
+    float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
     vec3 c=vec3(0.);
     float reach=min(dist,beams>1.5?62.:39.);
     if(beams>0. && (tod!=0.||region==1.) && (outside>.5||dot(ray.xz,facing)>.32)){
       int count=quality>2.?10:6;
       float stride=reach/float(count);
-      float start=.5+.54*(hash(floor(gl_FragCoord.xy))-.5);
+      float start=.5+.72*(jitter-.5);
       for(int i=0;i<10;i++){
         if(i>=count)break;
         vec3 p=origin+ray*((float(i)+start)*stride);
@@ -58,6 +59,8 @@ const shafts =
         float h=d.y-grade*z;
         float dust=region==0.?snowDrift(p):0.;
         float medium=.55+5.8*dust+.45*exp(-abs(h+1.)*2.);
+        float strand=n(p.xz*.19+vec2(p.y*.61-clockT*.15,clockT*.035));
+        medium*=mix(.72,1.26,strand);
         float power=headlight(d);
         c+=vec3(1.,.815,.55)*medium*power*stride*density*(outside>.5?.31:.155);
       }
@@ -73,14 +76,38 @@ const shafts =
       float halo=.132*exp(-.39*r2)+.028*exp(-.086*r2);
       c+=vec3(1.,.392,.106)*(halo+.059*cone)*lengthLit*exp(-.011*along);
     }
-    if(tod!=2.&&quality>1.&&facingSun>.03){
-      float light=0.;
-      float len=min(74.,dist);
-      for(int i=0;i<5;i++){
-        vec3 point=origin+ray*((float(i)+.5)*len*.2);
-        light+=shadow(point);
+    if(region==1.){
+      // Smoke scatters heat only up to the first visible surface.
+      for(int i=0;i<FIRE_SLOTS;i++){
+        vec3 rel=fires[i].xyz-origin;
+        float along=clamp(dot(rel,ray),0.,dist);
+        vec3 miss=rel-ray*along;
+        float r2=dot(miss,miss);
+        if(along<.01||r2>100.)continue;
+        float plume=n((origin+ray*along).xy*.26+vec2(rel.z*.3,-.32*clockT));
+        float above=smoothstep(-3.,.0,-miss.y);
+        float glow=exp(-.053*r2)*smoothstep(0.,6.,along)*(.44+.56*plume);
+        c+=vec3(.164,.033,.005)*fires[i].w*glow*(.3+.7*above);
       }
-      c+=radiance(sunlight)*facingSun*light*.012*(1.-exp(-len*density));
+    }
+    if(tod!=2.&&facingSun>.015&&sunPixel>0.){
+      // Jitter the march through the cached solar depth field to soften
+      // discrete steps at the edge of a tree shadow.
+      int taps=quality>2.?12:7;
+      float len=min(68.,dist);
+      float stride=len/float(taps);
+      float light=0.;
+      for(int i=0;i<12;i++){
+        if(i>=taps)break;
+        float travel=(float(i)+jitter)*stride;
+        vec3 point=origin+ray*travel;
+        vec3 q=(sunView*vec4(point,1.)).xyz*.5+.5;
+        float edge=max(abs(q.x-.5),abs(q.y-.5));
+        float sky=texture(sunDepth,q);
+        light+=mix(sky,.37,smoothstep(.43,.5,edge))*exp(-travel*.015);
+      }
+      float scatter=region==1.?.12:region==4.?.49:region==0.?.33:.24;
+      c+=radiance(sunlight)*facingSun*light*stride*density*scatter;
     }
     // Wide highlights at reduced resolution, before mapping highlights to the display.
     vec3 bloom=vec3(0.);

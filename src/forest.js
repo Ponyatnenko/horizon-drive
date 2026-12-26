@@ -1,23 +1,27 @@
 import * as T from 'three'
 import { random } from './road.js'
 
-// Two bent, intersecting sheets per crown. Their azimuth stays in world space.
-// The inner billboard remains in place as these outer branches taper away.
+// Three pairs of curved fans share a trunk. Their tips change azimuth at
+// different heights, leaving room between tiers for light and parallax.
 export function crownGeometry() {
   const positions = [],
     uv = [],
     indices = []
-  for (let k = 0; k < 2; k++) {
+  const rows = 12
+  for (let k = 0; k < 3; k++) {
     const start = positions.length / 3
-    for (let row = 0; row <= 4; row++) {
-      const v = row / 4
+    for (let row = 0; row <= rows; row++) {
+      const v = row / rows
       for (let col = 0; col <= 4; col++) {
         const u = col / 4
-        const a = (u - 0.5) * (k ? 0.91 : 1)
-        const b = 0.13 * Math.sin(Math.PI * v) * Math.sin((u * 1.8 + k * 0.5) * Math.PI)
-        positions.push(k ? b : a, v * (k ? 0.88 : 0.97) - 0.5, k ? -a : b)
-        uv.push(k ? 1 - u : u, v)
-        if (col === 4 || row === 4) continue
+        const a = u - 0.5
+        const tip = Math.abs(a) * 2
+        const twist = 1.07 * k + 0.31 * Math.sin(11 * v + k) + a * 0.63
+        const radius = a * (1.02 + 0.13 * Math.cos(19 * v + k * 5 + a * 4))
+        const droop = tip * tip * (0.03 + 0.038 * Math.sin(15 * v + 2 * k))
+        positions.push(radius * Math.cos(twist), v * (0.99 - 0.043 * k) - droop - 0.5, radius * Math.sin(twist))
+        uv.push(k === 1 ? 1 - u : u, v)
+        if (col === 4 || row === rows) continue
         const i = start + row * 5 + col
         indices.push(i, i + 1, i + 5, i + 1, i + 6, i + 5)
       }
@@ -32,9 +36,10 @@ export function crownGeometry() {
 
 export const crownVertex = /*glsl*/ `
   varying vec3 p,base;
+  varying float crownLight,seed;
   varying vec2 st;
   uniform float clockT,quality,chase;
-  uniform vec3 eye;
+  uniform vec3 eye,sun;
   void main(){
     vec3 center=instanceMatrix[3].xyz;
     float dist=distance(eye.xz,center.xz);
@@ -47,12 +52,18 @@ export const crownVertex = /*glsl*/ `
       return;
     }
     vec3 local=position;
-    local.xz*=fade;
-    p=(instanceMatrix*vec4(local,1.)).xyz;
     float phase=dot(center.xz,vec2(.49,.23));
+    float spread=.96+.15*sin(phase+uv.y*14.)+.08*sin(phase*3.+uv.y*32.);
+    local.xz*=fade*spread;
+    local.y+=.025*sin(uv.y*8.+phase)*length(local.xz);
+    vec2 radial=mat2(instanceMatrix[0].xz,instanceMatrix[2].xz)*local.xz;
+    float lit=dot(radial,sun.xz)*inversesqrt(.05+dot(radial,radial));
+    p=(instanceMatrix*vec4(local,1.)).xyz;
     p.x+=uv.y*uv.y*(sin(clockT*.65+phase)+.35*sin(clockT*1.92+phase))*min(.089,.009*instanceMatrix[1].y);
     base=instanceColor;
     base.r*=.90+.08*sin(phase+uv.x*4.);
+    crownLight=.86+.15*lit+.08*abs(uv.x-.5);
+    seed=phase;
     st=uv;
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }

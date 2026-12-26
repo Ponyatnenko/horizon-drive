@@ -6,6 +6,7 @@ export function terrain(road, from, len) {
   const pos = [],
     uv = [],
     states = [],
+    gradients = [],
     faces = [],
     w = road.width
   const side = [1, 1.3, 1.7, 2.4, 3.3, 4.6, 6, 8, 11, 15, 20, 28, 40, 58, 87, 135].map((x) => w + x - 0.94)
@@ -17,7 +18,11 @@ export function terrain(road, from, len) {
   const count = offsets.length
   for (let i = 0; i <= len; i++) {
     const s = from + i
+    const bank = road.bank(s)
+    const forward = road.grade(s) - bank * road.slope(s)
+    const bankRate = road.bank(s + 0.5) - road.bank(s - 0.5)
     for (const o of offsets) {
+      gradients.push(-bank, forward + bankRate * o)
       const x = road.x(s) + o,
         j = pos.length / 3
       pos.push(x, road.y(s, x), -s)
@@ -30,6 +35,7 @@ export function terrain(road, from, len) {
   geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geo.setAttribute('surfaceState', new T.Float32BufferAttribute(states, 3))
+  geo.setAttribute('gradient', new T.Float32BufferAttribute(gradients, 2))
   geo.setIndex(faces)
   geo.computeVertexNormals()
   // Use the same centered derivatives on either side of a chunk boundary.
@@ -97,13 +103,15 @@ export function groundMaterial(u) {
   return new T.ShaderMaterial({
     uniforms: { ...u, grains: { value: grains() } },
     side: T.DoubleSide,
-    vertexShader: `attribute vec3 surfaceState;varying vec3 state; varying vec3 p,N;varying vec2 coord;
-    void main(){state=surfaceState;p=position;N=normal;coord=uv; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    vertexShader: `attribute vec2 gradient;varying vec2 slope;attribute vec3 surfaceState;varying vec3 state; varying vec3 p,N;varying vec2 coord;
+    void main(){slope=gradient;state=surfaceState;p=position;N=normal;coord=uv; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader:
       common +
       /*glsl*/ `
     varying vec3 p,N; uniform sampler2D grains,albedoTex,normalTex,armTex,vergeColor,vergeNormal,vergeArm;
-    uniform sampler2D reflectionMap;
+    varying vec2 slope;
+    uniform sampler2D reflectionMap,reflectionDepth;
+    uniform vec2 reflectionClip;
     uniform mat4 reflectionVP;
     uniform float reflectionOn;
     uniform float ready; varying vec3 state;
@@ -168,6 +176,20 @@ export function groundMaterial(u) {
         color=mix(color,earth+roadNoise*1.5+(dirt-.5)*.32,smoothstep(-.25,.25,edge+.28*(rough-.5)));
       }
       vec3 norm=normalize(N);
+      if(region==3. && quality>0. && edge>0.){
+        // Blend vertical projections on cliffs where overhead UVs stretch.
+        vec2 side=vec2(p.z+.24*p.x,p.y);
+        vec2 front=vec2(p.x+.24*p.z,p.y);
+        float along=abs(norm.z)/(abs(norm.x)+abs(norm.z)+.001);
+        float rock=mix(fb(side*vec2(.61,1.45)),fb(front*vec2(.61,1.45)),along);
+        float band=p.y*3.1+p.z*.12+rock*1.1;
+        float layer=n(vec2(band,p.z*.23))-.5;
+        float grains=n(vec2(p.x+p.z,p.y)*19.)-.5;
+        float sheer=smoothstep(.06,.41,1.-norm.y)*smoothstep(.1,1.4,edge);
+        vec3 strata=mix(vec3(.35,.238,.166),vec3(.84,.677,.469),rock);
+        color=mix(color,strata+.17*layer+.11*grains,sheer*.91);
+        norm=normalize(norm+vec3(.0,layer*.43+grains*.27,rock*.32-.16)*sheer);
+      }
       vec4 tex=texture2D(grains,p.xz*.24);
       vec2 relief=tex.rg-.5;
       float packedSnow=clamp(.2+.59*tracks+.33*ice-.25*state.z,0.,1.);
@@ -190,13 +212,17 @@ export function groundMaterial(u) {
       vec3 c=radiance(color*light);
       float micro=.73;
       if(ready>0. && quality>0.){
+        // Continuous metre-scale warp hides repeated features without moving
+        // markings, puddles or the contact masks as the camera moves.
         vec2 st=p.xz*vec2(.29,-.29)+.078*vec2(dirt,rough*.18);
+        if(quality>1.)st+=.23*(vec2(n(p.xz*.18),n(p.zx*.16+16.))-.5);
         vec2 alt=mat2(.73,.68,-.68,.73)*st*.52;
         vec3 albedo=texture2D(albedoTex,st).rgb;
         vec3 detail=texture2D(normalTex,st).rgb*2.-1.;
         vec2 arm=texture2D(armTex,st).rg;
         if(quality>1.){
-          float mask=smoothstep(.24,.76,dirt)*.69;
+          float cluster=n(p.zx*.35+5.);
+          float mask=smoothstep(.24,.76,.48*dirt+.52*cluster)*.88;
           albedo=mix(albedo,texture2D(albedoTex,alt).rgb,mask);
           vec2 tilted=texture2D(normalTex,alt).rg*2.-1.;
           detail.xy=mix(detail.xy,mat2(.73,-.68,.68,.73)*tilted,mask);
@@ -242,7 +268,18 @@ export function groundMaterial(u) {
       float surfaceFilm=max(film,dampTar);
       if(reflectionOn>.5 && surfaceFilm>.005 && distance(eye,p)<65.){
         vec4 clip=reflectionVP*vec4(p,1.);
-        vec2 uv=clip.xy/max(.08,clip.w)*.5+.5;
+        // Reproject from each patch's tangent, keeping the depression of a
+        // pothole out of the water normal. Clip w is mirror view-space depth.
+        vec3 sheet=normalize(vec3(slope.x,1.,slope.y));
+        vec3 rippleN=normalize(mix(sheet,norm,.042+.083*micro));
+        vec4 ray=reflectionVP*vec4(reflect(viewDir,rippleN),0.);
+        vec4 probe=clip+ray*15.;
+        vec2 guess=probe.xy/max(.08,probe.w)*.5+.5;
+        float depth=texture2D(reflectionDepth,clamp(guess,.002,.998)).r;
+        float z=reflectionClip.x*reflectionClip.y/mix(reflectionClip.y,reflectionClip.x,depth);
+        float reach=clamp((z-clip.w)/max(.08,ray.w),1.,85.);
+        probe=clip+ray*reach;
+        vec2 uv=probe.xy/max(.08,probe.w)*.5+.5;
         // Fine rain dimples break up the reflected canopy in the wettest spots.
         vec2 ripple=vec2(0.);
         if(region==4. && quality>2.){
@@ -253,10 +290,14 @@ export function groundMaterial(u) {
           float radius=length(center);
           ripple=center*cos((radius-age*.45)*64.)*exp(-abs(radius-age*.45)*20.)*(1.-age)*step(.48,offset)*.024;
         }
-        uv+=vec2(-norm.x,norm.z)*(.034+.04*micro)+ripple;
+        uv+=ripple;
         float inside=(1.-smoothstep(.4,.495,max(abs(uv.x-.5),abs(uv.y-.5))))*step(.08,clip.w);
         float weight=inside*(1.-smoothstep(34.,65.,distance(eye,p)));
         vec3 sampleRGB=texture2D(reflectionMap,clamp(uv,.002,.998)).rgb;
+        if(quality>2.){
+          vec2 blur=vec2(.0012,.006)*micro;
+          sampleRGB=.5*sampleRGB+.25*(texture2D(reflectionMap,uv+blur).rgb+texture2D(reflectionMap,uv-blur).rgb);
+        }
         reflected=mix(reflected,sampleRGB,weight*.92);
       }
       c=mix(c,reflected,surfaceFilm*(.19+.66*fresnel)*(.57+.43*smoothness));
@@ -277,11 +318,20 @@ export function groundMaterial(u) {
       if(region==1.){
         // Narrow broken reflections on wet asphalt, dark ash beside the pavement.
         float water=smoothstep(.23,.71,streak*.32+dirt*.34+rough*.19+grain*.15);
-        float glint=pow(max(0.,dot(viewDir,normalize(vec3(-.25,.0,-1.)))),15.);
+        float glint=0.;
+        if(quality>1.){
+          vec3 dir=reflect(viewDir,normalize(mix(N,norm,.36)));
+          for(int j=0;j<FIRE_SLOTS;j++){
+            vec3 delta=fires[j].xyz-p;
+            float d2=dot(delta,delta);
+            float angle=sat(dot(dir,delta*inversesqrt(.01+d2)));
+            glint+=fires[j].w*pow(angle,10.+23.*smoothness)*max(0.,1.-d2*.0016);
+          }
+        }
         vec3 ember=vec3(1.,.29,.063);
         float binder=smoothstep(-.32,.16,edge+.28*(rough-.5));
         c*=mix(.67,.54,binder);
-        c+=ember*(.013+.23*glint)*water*(1.-binder)*(.24+.76*sh);
+        c+=ember*(.01+.34*glint)*water*(1.-binder)*(.59+.41*fresnel);
         c+=ember*binder*smoothstep(.78,.97,grain)*smoothstep(.54,.75,dirt);
       }
       gl_FragColor=vec4(atmosphere(max(c,0.),p),1.);

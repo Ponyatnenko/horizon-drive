@@ -1,3 +1,4 @@
+import { registerFlame } from './wildfire.js'
 import { artwork } from './art.js'
 import * as T from 'three'
 import { common } from './light.js'
@@ -12,35 +13,40 @@ export function scenery(u) {
     side: T.DoubleSide,
     blending: T.AdditiveBlending,
     vertexShader: `
-    varying vec3 p;varying vec2 coord;
+    varying vec3 p;varying vec2 coord;varying float phase;
     void main(){
       vec3 center=instanceMatrix[3].xyz;
       vec2 toEye=cameraPosition.xz-center.xz;
       vec3 side=normalize(vec3(toEye.y,0.,-toEye.x));
       p=center+side*position.x*instanceMatrix[0].x+vec3(0.,position.y*instanceMatrix[1].y,0.);
       coord=uv;
+      phase=dot(center.xz,vec2(.73,.41));
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
     fragmentShader:
       common +
       /*glsl*/ `
-    varying vec3 p;varying vec2 coord;
+    varying vec3 p;varying vec2 coord;varying float phase;
     void main(){
       float t=clockT;
       float h=coord.y;
-      float lateral=coord.x*9.+p.z*.11;
-      vec2 adv=vec2(lateral-h*.86,p.y*.82-t*1.76);
-      float plume=fb(adv*.73);
-      adv.x+=1.3*(plume-.5)+h*1.35;
-      float fuel=.6*fb(adv*vec2(2.6,.89))+.26*fb(adv*5.1)+.14*plume;
-      float mask=(1.-smoothstep(.16,.5,abs(coord.x-.5)))*smoothstep(.0,.13,h+(plume-.5)*.11);
-      float tongue=fb(adv*vec2(3.2,.38)+plume*2.);
-      float heat=smoothstep(.16,.74,fuel+.19-h*.75+(tongue-.5)*.42)*mask;
-      heat*=1.-smoothstep(.77,1.,h);
-      vec3 c=vec3(1.13,.16,.012)*smoothstep(.05,.52,heat)
-        +vec3(.6,.56,.11)*smoothstep(.47,.89,heat)+vec3(.1,.28,.46)*smoothstep(.86,1.,heat);
-      c+=vec3(.36,.044,.006)*plume*mask*(1.-h);
-      gl_FragColor=vec4(radiance(c)*vec3(1.,1.34,1.15),exp(-distance(cameraPosition,p)*.021));
+      float pulse=.92+.17*sin(t*4.7+phase)+.09*sin(t*11.-phase);
+      // Advect the hot core and cooler envelope at different rates.
+      vec2 flow=vec2(coord.x*7.+phase-h*h*1.5,h*4.-t*1.36+phase);
+      float roll=fb(flow*.82+vec2(.31*t,0.));
+      flow.x+=(roll-.5)*(.68+2.8*h);
+      float fingers=fb(flow*vec2(3.6,.72)+roll);
+      float fuel=.55*fb(flow*vec2(1.45,1.)+vec2(0.,-t*.47))+.45*fingers;
+      float lateral=abs(coord.x-.49-.095*h*h+.11*(roll-.5));
+      float limit=1.-smoothstep(.26,.49,abs(coord.x-.5));
+      float mask=limit*smoothstep(.0,.12,h)*(1.-smoothstep(.76,1.,h));
+      float temp=fuel+.34+.13*(pulse-1.)-h*.7-.49*lateral+.19*(roll-.5);
+      float veil=smoothstep(.19,.52,temp)*mask;
+      float amber=smoothstep(.43,.66,temp)*mask;
+      float core=smoothstep(.61,.81,temp)*mask;
+      vec3 c=vec3(.29,.023,.002)*veil+vec3(1.24,.19,.013)*amber+vec3(.65,.91,.33)*core;
+      float d=distance(cameraPosition,p);
+      gl_FragColor=vec4(c*pulse,exp(-d*.023)*smoothstep(.6,3.6,d));
     }`,
   })
   const smoke = new T.ShaderMaterial({
@@ -53,23 +59,23 @@ export function scenery(u) {
     fragmentShader:
       common +
       /*glsl*/ `
-      varying vec3 p; varying vec2 coord;
+      varying vec3 p; varying vec2 coord; varying float phase;
       void main(){
         vec2 uv=coord;
         float h=uv.y;
-        float phase=p.z*.12+p.x*.032;
-        vec2 drift=vec2(phase+.16*clockT,p.y*.15-clockT*.24);
-        float swirl=fb(drift+fb(drift*1.6));
-        float lateral=uv.x-.5+(.19-h*.4)*sin(phase*.74)+.18*(swirl-.5);
-        float cloud=fb(vec2(lateral*5.,h*4.-clockT*.45)+1.7*swirl+phase);
-        float edge=1.-smoothstep(.0,.49,min(1.,abs(uv.x-.5)));
-        float core=1.-smoothstep(.035,.12+.36*h,abs(lateral));
-        float feather=smoothstep(.0,.18,h)*(1.-smoothstep(.59,1.,h));
+        float t=clockT;
         float d=distance(p,cameraPosition);
-        float alpha=core*edge*feather*smoothstep(.16,.73,cloud)*smoothstep(3.,14.,d)*exp(-.011*d);
-        vec3 soot=mix(vec3(.055,.044,.049),mist*.55,swirl);
-        vec3 hot=vec3(.75,.174,.032)*exp(-5.*h)*(.42+swirl);
-        gl_FragColor=vec4(radiance(soot+hot),.67*alpha);
+        vec2 path=vec2((uv.x-.5)*4.8-h*h*1.18,h*5.-t*.36)+phase;
+        vec2 curl=vec2(fb(path),fb(path+vec2(7.1,.13*t)))-.5;
+        float cloud=fb(path*1.43+curl*2.8+vec2(0.,-t*.14));
+        float lateral=uv.x-.5-.12*h+.24*curl.x;
+        float core=1.-smoothstep(.025+.07*h,.14+.38*h,abs(lateral));
+        float mask=smoothstep(.0,.12,h)*(1.-smoothstep(.51,1.,h))*
+                   (1.-smoothstep(.29,.5,abs(uv.x-.5)));
+        float alpha=mask*core*smoothstep(.14,.72,cloud)*smoothstep(2.,9.,d)*exp(-.011*d);
+        vec3 soot=mix(vec3(.074,.068,.085),mist*.68,sat(.85-cloud+curl.y));
+        vec3 hot=vec3(1.,.32,.06)*exp(-5.3*h)*(.82+curl.x);
+        gl_FragColor=vec4(radiance(soot+hot),.81*alpha);
       }`,
   })
   const hut = new T.ShaderMaterial({
@@ -107,12 +113,13 @@ export function scenery(u) {
   }
 }
 
-export function burned(s, r, b, rand, side) {
+export function burned(s, r, b, rand, side, sources) {
   for (let i = 0; i < 11; i++) {
     const station = s + rand() * 48
     const x = r.x(station) + side * (8 + rand() * 18)
     const h = 2.8 + rand() ** 2 * 8.5,
       y = r.y(station, x)
+    registerFlame(sources, s, side, station, x, y, h)
     b.fire.add(x, y + h * 0.39, -station, 5 + rand() * 9, h, 1, 0xffffff)
     if (i % 3 === 0) b.smoke.add(x, y + h * 1.45, -station, 9 + h * 1.37, h * 2.66, 1, 0xffffff)
     b.glow.add(x, y + h * 0.36, -station, 16, 11, 1, 0xb22703)

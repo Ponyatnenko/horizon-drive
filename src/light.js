@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { fireSlots } from './wildfire.js'
 import { random } from './road.js'
 const color = (hex) => new T.Vector3(...hex.match(/../g).map((c) => parseInt(c, 16) / 255))
 
@@ -37,6 +38,8 @@ export function light() {
     quality: 1,
     street: Array.from({ length: 5 }, () => new T.Vector3(0, -1000, 0)),
     lampWarmth: 0,
+    fireWarmth: 0,
+    fires: Array.from({ length: fireSlots }, () => new T.Vector4(0, -1000, 0, 0)),
     sun: new T.Vector3(),
     eye: new T.Vector3(),
     facing: new T.Vector2(),
@@ -74,6 +77,8 @@ export const common = /*glsl*/ `
   uniform vec3 zenith,mist,ambient,sunlight,sun,eye;
   uniform vec2 facing,shadowAt;
   uniform sampler2D noiseTex,shadowTex;
+  const int FIRE_SLOTS=${fireSlots};
+  uniform vec4 fires[FIRE_SLOTS];
   uniform vec3 street[5]; uniform float grade,quality;uniform float region,tod,density,clockT,beams,halfWidth,roll,rangeLimit;
   vec3 radiance(vec3 c){
     c=max(c,vec3(0.));
@@ -142,7 +147,15 @@ export const common = /*glsl*/ `
         glow+=vec3(.82,.44,.19)*(.27+.73*spot)*exp(-.011*d2);
       }
     }
-    if(region==1.)glow+=vec3(.49,.12,.021)*smoothstep(.27,.85,n(p.xz*.09+clockT*.026));
+    if(region==1.){
+      float heat=0.;
+      for(int i=0;i<FIRE_SLOTS;i++){
+        vec3 delta=fires[i].xyz-p;
+        float r2=dot(delta,delta);
+        heat+=fires[i].w*max(0.,1.-r2*.0016)/(1.+.019*r2);
+      }
+      glow+=vec3(.57,.164,.032)*heat+vec3(.135,.041,.014)*n(p.xz*.09+clockT*.026);
+    }
     return glow;
   }
   vec3 atmosphere(vec3 light,vec3 p){
@@ -158,7 +171,8 @@ export const common = /*glsl*/ `
       f*=.58+smoke;
     }else{
       float layer=exp(-abs(dp.y+1.1)*.49);
-      f*=mix(.52,.88,layer);
+      float depthLayer=smoothstep(16.,110.,d);
+      f*=mix(.46,.86,layer)*mix(.69,1.,depthLayer);
       if(region==0.||region==4.){
         f*=1.+.29*layer;
         fog+=sunlight*layer*halo(dir)*.14;

@@ -62,6 +62,11 @@ export function objects(u) {
         float dash=fb(vec2(p.x+p.z,p.y*41.));
         c*=mix(.24,1.07,smoothstep(.28,.46,dash));
       }
+      if(region==1. && base.b>base.r*.87 && base.b<base.r*1.35){
+        float ash=fb(stone*4.3)+.26*n(stone*43.);
+        c*=.44+ash;
+        c+=vec3(.085,.058,.049)*smoothstep(.41,.83,ash)*sat(N.y+.28);
+      }
       if(region==1. && base.b>base.r*1.35){
         vec2 bark=vec2((p.x+p.z)*28.,p.y*2.);
         float grooves=fb(bark)+.32*n(bark*4.);
@@ -74,6 +79,7 @@ export function objects(u) {
     }`,
   })
   const billboard = /*glsl*/ `
+    varying float crownLight,seed;
     varying vec3 p,base;
     varying vec2 st;
     uniform float clockT,chase;uniform vec3 eye;
@@ -94,6 +100,8 @@ export function objects(u) {
       vec3 side=normalize(vec3(delta.y,0.,-delta.x));
       p=center+side*position.x*abs(instanceMatrix[0].x)+vec3(0.,position.y*instanceMatrix[1].y,0.);
       float phase=dot(center.xz,vec2(.49,.23));
+      seed=phase;
+      crownLight=1.;
       float wind=sin(clockT*.65+phase)+.35*sin(clockT*1.92+phase);
       p.x+=wind*uv.y*uv.y*min(.089,.009*instanceMatrix[1].y)*step(.15,instanceColor.b);
       base=instanceColor;
@@ -169,6 +177,7 @@ export function objects(u) {
     fragmentShader:
       common +
       `
+    varying float crownLight,seed;
     uniform sampler2D plants;
     varying vec3 p,base;varying vec2 st;
     void main(){
@@ -191,7 +200,7 @@ export function objects(u) {
       float shafts=shadow(p)*.55+.45;
       vec3 key=(tod==2.?.04:.61)*sunlight*shafts*(.22+st.y);
       float occlusion=mix(.34,1.,smoothstep(.18,.6,st.y));
-      vec3 c=tex.rgb*vec3(.81,.95,.79)*(sky+key+illuminate(p))*base.r*occlusion;
+      vec3 c=tex.rgb*vec3(.81,.95,.79)*(sky+key+illuminate(p))*base.r*occlusion*crownLight;
       gl_FragColor=vec4(haze(c,p),1.);
       #endif
     }`,
@@ -202,6 +211,7 @@ export function objects(u) {
     fragmentShader:
       common +
       /*glsl*/ `
+    varying float crownLight,seed;
     uniform sampler2D atlas;
     varying vec3 p,base;
     varying vec2 st;
@@ -211,13 +221,28 @@ export function objects(u) {
       bool evergreen=region==1. && base.b<.4;
       bool cypress=region==3.&&base.b<.4;
       if(evergreen||cypress)range=vec2(5.,407.);
-      vec4 pix=texture2D(atlas,vec2(mix(range.x,range.y,st.x)/1536.,st.y));
-      if(pix.a<.32)discard;
+      vec2 tileUV=st;
+      if(region==0.||region==2.||evergreen||cypress){
+        float taper=sin(3.14*st.y);
+        tileUV.x+=(st.x-.5)*taper*(.14*sin(9.*st.y+seed)+.08*sin(31.*st.y+2.*seed));
+        tileUV.y+=.021*taper*sin(seed+5.*st.x+st.y*9.);
+      }
+      vec4 pix=texture2D(atlas,vec2(mix(range.x,range.y,clamp(tileUV.x,0.,1.))/1536.,tileUV.y));
+      float coverage=pix.a*smoothstep(0.,.024,min(tileUV.x,1.-tileUV.x));
+      float charred=0.;
+      if(evergreen){
+        // Wind-exposed limbs lose needles in clusters, from the ground up.
+        charred=smoothstep(.24,.87,.51+.29*sin(seed)+.29*(1.-st.y)-.54*pix.g);
+        float holes=n(st*vec2(23.,68.)+seed)+.35*n(st*vec2(71.,191.)-seed);
+        coverage*=smoothstep(charred*.71,charred*.71+.19,holes);
+      }
+      if(coverage<.32)discard;
       #ifdef SUN_DEPTH
         gl_FragColor=vec4(1.);
       #else
       float shade=.45+.45*st.y+.24*abs(st.x-.5);
-      vec3 light=ambient*shade+illuminate(p);
+      vec3 bounce=illuminate(p);
+      vec3 light=ambient*shade+bounce;
       if(tod!=2.){
         float lit=shadow(p);
         float back=pow(sat(dot(normalize(p-cameraPosition),sun)),5.);
@@ -226,7 +251,8 @@ export function objects(u) {
         light+=sunlight*((.09+.46*st.y*st.y)*(.28+.72*lit)+rim*scattering);
         light*=.9+.1*lit;
       }
-      if(region==1.)light*=.46;
+      light*=crownLight;
+      if(region==1.)light*=.56;
       if(region==2.&&st.y>.13){
         float warmth=1.-smoothstep(.55,.99,base.g);
         pix.rgb*=mix(vec3(1.02,1.04,.96),vec3(1.09,.42,.33),warmth);
@@ -239,7 +265,10 @@ export function objects(u) {
       if(cypress)c=vec3(.17,.29,.105)*light*(.35+.91*pix.g);
       if(evergreen){
         float needle=dot(pix.rgb,vec3(.28,.61,.11));
-        c=vec3(.032,.023,.023)+pow(needle,2.)*light*vec3(.38,.16,.09);
+        vec3 needles=mix(vec3(.22,.36,.165),vec3(.127,.069,.044),charred);
+        c=vec3(.026,.021,.021)+needle*light*needles;
+        float rim=smoothstep(.23,.8,charred)*smoothstep(.34,.73,needle);
+        c+=bounce*rim*vec3(.37,.22,.075);
       }
       gl_FragColor=vec4(haze(c,p),1.);
       #endif
@@ -283,7 +312,7 @@ export function objects(u) {
   })
   const box = new T.BoxGeometry(),
     plane = new T.PlaneGeometry(),
-    rock = new T.DodecahedronGeometry(0.5, 1)
+    rock = new T.IcosahedronGeometry(0.5, 3)
   // Break up uniform rock silhouettes without creating more meshes per chunk.
   const points = rock.attributes.position
   for (let i = 0; i < points.count; i++) {

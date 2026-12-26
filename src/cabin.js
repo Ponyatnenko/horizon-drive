@@ -112,14 +112,24 @@ export class Cabin {
     }
     // Bonnet, raised creases, ornament and single-arm wiper.
     const bonnet = (this.bonnet = new T.ShaderMaterial({
-      uniforms: { ...u, forwardScene: { value: null }, viewScale: { value: new T.Vector2() } },
+      uniforms: {
+        ...u,
+        forwardScene: { value: null },
+        forwardDepth: { value: null },
+        viewScale: { value: new T.Vector2() },
+        forwardClip: { value: new T.Vector2() },
+        viewToWorld: { value: new T.Matrix3() },
+      },
       vertexShader: `
       varying vec3 p,hoodNormal;
       void main(){hoodNormal=normal;p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       fragmentShader:
         common +
         `
-      uniform sampler2D forwardScene;uniform vec2 viewScale;varying vec3 p,hoodNormal;
+      uniform sampler2D forwardScene,forwardDepth;
+      uniform vec2 viewScale,forwardClip;
+      uniform mat3 viewToWorld;
+      varying vec3 p,hoodNormal;
       void main(){
         float x=p.x-.33;
         float edge=abs(x);
@@ -129,19 +139,40 @@ export class Cabin {
         vec3 reflected=reflect(V,N);
         vec3 ray=mat3(viewMatrix)*reflected;
         vec2 uv=.5+.5*viewScale*ray.xy/max(.01,-ray.z);
+        vec3 worldRay=viewToWorld*ray;
+        vec3 start=(viewMatrix*vec4(p,1.)).xyz;
+        if(quality>1.){
+          // One depth lookup supplies parallax for nearby tree trunks and lamps.
+          float d=texture2D(forwardDepth,clamp(uv,.002,.998)).r;
+          float z=forwardClip.x*forwardClip.y/mix(forwardClip.y,forwardClip.x,d);
+          vec3 hit=start+ray*max(3.,(z+start.z)/max(.05,-ray.z));
+          uv=.5+.5*viewScale*hit.xy/max(.01,-hit.z);
+        }
         float frameEdge=max(abs(uv.x-.5),abs(uv.y-.5));
         vec3 scene=texture2D(forwardScene,clamp(uv,.003,.997)).rgb;
-        vec3 fallback=radiance(mix(mist,zenith,sat(reflected.y*2.5)));
+        vec3 fallback=radiance(mix(air(worldRay),zenith,sat(worldRay.y*2.5)));
+        if(quality>1.){
+          vec2 blur=vec2(.00084,.00139);
+          scene=.6*scene+.2*(texture2D(forwardScene,uv+blur).rgb+texture2D(forwardScene,uv-blur).rgb);
+        }
         vec3 refl=mix(scene,fallback,smoothstep(.41,.51,frameEdge));
         float fresnel=.039+.61*pow(1.-sat(dot(N,-V)),5.);
         vec3 c=radiance(ambient)*vec3(.036,.061,.089)+refl*fresnel*.8;
         c+=radiance(ambient)*.084*exp(-rib*123.);
-        for(int j=0;j<5;j++){
-          vec3 delta=street[j]-eye;
-          vec2 axis=vec2(-facing.y,facing.x);
-          vec2 center=vec2(dot(axis,delta.xz)*.105+.26,dot(facing,delta.xz)*.059-1.58);
-          vec2 blur=(p.xz-center)*vec2(3.6,1.65);
-          if(tod!=0.)c+=vec3(1.,.39,.12)*exp(-dot(blur,blur))*.19*step(-100.,delta.y);
+        vec3 worldPoint=eye+viewToWorld*start;
+        float spec=pow(sat(dot(worldRay,sun)),240.);
+        if(tod!=2.)c+=radiance(sunlight)*spec*shadow(worldPoint)*fresnel;
+        if(tod!=0.)for(int j=0;j<5;j++){
+          vec3 delta=street[j]-worldPoint;
+          float d2=dot(delta,delta);
+          float angle=sat(dot(worldRay,delta*inversesqrt(d2+.01)));
+          c+=vec3(1.,.46,.15)*pow(angle,215.)*fresnel*exp(-.002*d2);
+        }
+        if(region==1.)for(int j=0;j<FIRE_SLOTS;j++){
+          vec3 delta=fires[j].xyz-worldPoint;
+          float d2=dot(delta,delta);
+          float angle=sat(dot(worldRay,delta*inversesqrt(d2+.01)));
+          c+=vec3(1.,.22,.051)*pow(angle,16.)*fires[j].w*fresnel*max(0.,1.-d2*.0016);
         }
         if(region<1.5){
           float grit=n(p.xz*249.);
@@ -529,7 +560,10 @@ export class Cabin {
     cam.aspect = camera.aspect
     cam.fov = camera.fov
     cam.updateProjectionMatrix()
-    this.bonnet.uniforms.forwardScene.value = forwardScene
+    this.bonnet.uniforms.forwardScene.value = forwardScene.texture
+    this.bonnet.uniforms.forwardDepth.value = forwardScene.depthTexture
+    this.bonnet.uniforms.forwardClip.value.set(camera.near, camera.far)
+    this.bonnet.uniforms.viewToWorld.value.setFromMatrix4(camera.matrixWorld)
     this.bonnet.uniforms.viewScale.value.set(
       cam.projectionMatrix.elements[0],
       cam.projectionMatrix.elements[5],
@@ -539,10 +573,7 @@ export class Cabin {
     this.needles[1].rotation.z = 2.29 - (4.58 * car.rpm) / 7000
     this.trip.update(car, u.beams.value, u.tod.value !== 0)
     this.light.intensity = [2.6, 1.6, 0.48][u.tod.value]
-    const flame =
-      car.road.id === 1
-        ? 0.6 + 0.27 * Math.sin(car.s * 0.36 + u.clockT.value * 3.1) + 0.1 * Math.sin(13 * u.clockT.value)
-        : 0
+    const flame = u.fireWarmth.value
     const warm = u.tod.value !== 0 ? u.lampWarmth.value : 0
     this.light.color.setRGB(1, 0.85 - 0.48 * flame - 0.4 * warm, 0.74 - 0.57 * flame - 0.39 * warm)
     this.light.intensity += 1.4 * warm + 1.13 * flame

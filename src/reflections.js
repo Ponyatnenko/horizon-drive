@@ -6,6 +6,8 @@ export class RoadReflection {
   constructor(u) {
     this.u = u
     u.reflectionMap = { value: null }
+    u.reflectionDepth = { value: null }
+    u.reflectionClip = { value: new T.Vector2() }
     u.reflectionVP = { value: new T.Matrix4() }
     u.reflectionOn = { value: 0 }
     this.camera = new T.PerspectiveCamera()
@@ -25,6 +27,7 @@ export class RoadReflection {
         this.target.dispose()
         this.target = null
         u.reflectionMap.value = null
+        u.reflectionDepth.value = null
       }
       return
     }
@@ -32,7 +35,11 @@ export class RoadReflection {
     const height = Math.round(width / T.MathUtils.clamp(camera.aspect, 0.62, 2.3))
     const now = u.clockT.value
     if (!this.target) {
-      this.target = new T.WebGLRenderTarget(width, height, { colorSpace: T.SRGBColorSpace })
+      this.target = new T.WebGLRenderTarget(width, height, {
+        colorSpace: T.SRGBColorSpace,
+        depthTexture: new T.DepthTexture(width, height),
+      })
+      u.reflectionDepth.value = this.target.depthTexture
       u.reflectionMap.value = this.target.texture
     } else if (
       this.target.width === width &&
@@ -63,6 +70,7 @@ export class RoadReflection {
     mirror.aspect = camera.aspect
     mirror.near = 0.14
     mirror.far = 510
+    u.reflectionClip.value.set(mirror.near, mirror.far)
     mirror.updateProjectionMatrix()
     mirror.updateMatrixWorld()
     const previous = renderer.getRenderTarget()

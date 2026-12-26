@@ -276,7 +276,7 @@ function render(dt) {
       shake,
       pan,
       optics.lens.cabin,
-      optics.lens.world.texture,
+      optics.lens.world,
     )
   optics.lens.compose(renderer, camera)
   ui.update(car, u.beams.value)
