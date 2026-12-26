@@ -9,12 +9,27 @@ export class Tracks {
     this.points = new T.BufferAttribute(new Float32Array(this.count * 36), 3)
     this.points.setUsage(T.DynamicDrawUsage)
     geo.setAttribute('position', this.points)
+    this.params = new T.BufferAttribute(new Float32Array(this.count * 36), 3)
+    geo.setAttribute('params', this.params)
+    this.time = { value: 0 }
     this.mesh = new T.Mesh(
       geo,
-      new T.MeshBasicMaterial({
-        color: 0x10121d,
+      new T.ShaderMaterial({
+        uniforms: { seconds: this.time },
+        vertexShader: `attribute vec3 params;varying vec3 values;
+        void main(){values=params;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+        fragmentShader: `uniform float seconds;varying vec3 values;
+        void main(){
+          float x=abs(values.x-.5)*2.;
+          float zig=values.y*8.-x*.44;
+          float block=smoothstep(.21,.35,abs(fract(zig)-.5));
+          float aliased=smoothstep(.21,.58,fwidth(zig));
+          float fade=1.-smoothstep(6.,26.,seconds-values.z);
+          float alpha=(1.-smoothstep(.71,1.,x))*mix(.165+.124*block,.21,aliased);
+          gl_FragColor=vec4(.058,.052,.049,fade*alpha);
+        }`,
         transparent: true,
-        opacity: 0.28,
+
         side: T.DoubleSide,
         depthWrite: false,
         polygonOffset: true,
@@ -31,7 +46,8 @@ export class Tracks {
     this.previous = null
     this.distance = -1
   }
-  update(car) {
+  update(car, t) {
+    this.time.value = t
     if (car.distance - this.distance < 0.42) return
     this.distance = car.distance
     const { x, s, yaw, road } = car,
@@ -61,14 +77,17 @@ export class Tracks {
           [0, 0],
         ]) {
           const pt = (row ? current : this.previous)[k + side]
+          this.params.setXYZ(j, k, row ? car.distance : this.previousDistance, t)
           this.points.setXYZ(j++, ...pt)
         }
       }
+      this.params.needsUpdate = true
       this.points.needsUpdate = true
       this.index = (this.index + 1) % this.count
       this.length = Math.min(this.count, this.length + 1)
       this.mesh.geometry.setDrawRange(0, this.length * 12)
     }
+    this.previousDistance = car.distance
     this.previous = current
   }
 }

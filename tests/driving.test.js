@@ -199,3 +199,40 @@ test('A driver using only steering and throttle can cover the first kilometre of
     assert.ok(car.s >= 1000)
   }
 })
+
+test('Rendered water, ice, bumps and elevations match wheel contact on every route', () => {
+  for (let id = 0; id < 5; id++) {
+    const r = new Road(id)
+    const { position, uv, surfaceState } = terrain(r, -20, 80).attributes
+    const wheel = {}
+    for (let i = 0; i < position.count; i++) {
+      const s = uv.getY(i),
+        o = uv.getX(i)
+      if (Math.abs(o) > r.width - 0.4) continue
+      r.contact(s, r.x(s) + o, wheel)
+      assert.ok(Math.abs(wheel.height - position.getY(i)) < 1e-5)
+      assert.ok(Math.abs(wheel.water - surfaceState.getX(i)) < 1e-5)
+      assert.ok(Math.abs(r.ice(s, o) - surfaceState.getY(i)) < 1e-5)
+      assert.ok(Math.abs(r.defect(s, o) - surfaceState.getZ(i)) < 1e-5)
+    }
+  }
+})
+test('Ice reduces grip while accumulated snow separately increases wheel depth', () => {
+  const r = new Road(0)
+  const wheel = {}
+  let frozen = false,
+    deep = false
+  for (let s = 0; s < 500; s++) {
+    r.contact(s, r.x(s), wheel)
+    if (r.ice(s, 0) > 0.9) {
+      assert.equal(wheel.material, 'ice')
+      assert.ok(wheel.mu < 0.6 * r.grip)
+      frozen = true
+    }
+    if (r.defect(s, 0) > 0.75) {
+      assert.ok(wheel.depth > 0.09)
+      deep = true
+    }
+  }
+  assert.ok(frozen && deep)
+})

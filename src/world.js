@@ -1,3 +1,4 @@
+import { RoadMaps } from './materials.js'
 import { artwork } from './art.js'
 import { roadside, scenery, burned, coastal, village } from './places.js'
 import * as T from 'three'
@@ -12,6 +13,8 @@ export class World {
     this.u = u
     this.scene = new T.Scene()
     this.scene.add(sky(u, artwork('routes')))
+    this.silhouettes = new Map()
+    this.maps = new RoadMaps(u)
     this.types = { ...objects(u), ...scenery(u) }
     this.surface = groundMaterial(u)
     this.parts = new Map()
@@ -44,18 +47,26 @@ export class World {
     const obstacles = []
     r.obstacles.set(i, obstacles)
     const solid = (x, s, radius, material) => obstacles.push({ x, s, radius, material })
-    const lit = r.id === 0 || (r.id !== 2 && i % 4 === 0)
-    if (lit) {
-      for (const station of r.id === 0 ? [start + 21, start + 45] : [start + 21]) {
-        solid(r.x(station) + 5.4, station, 0.11, 'metal')
+    const lamps = (group.lamps = [])
+    if (r.id === 0) {
+      // Two lit stretches and a dark break in each 384 m sector.
+      for (let z = Math.ceil((start - 21) / 32); z * 32 + 21 < start + span; z++) {
+        const phase = ((z % 12) + 12) % 12
+        if (phase !== 4 && phase !== 9 && phase !== 10) lamps.push(21 + z * 32)
       }
+    } else if (r.id !== 2 && i % 4 === 0) lamps.push(start + 21)
+    group.sources = []
+    for (const s of lamps) {
+      const x = r.x(s) + 5.4
+      solid(x, s, 0.11, 'metal')
+      group.sources.push(new T.Vector3(x - 1.39, r.y(s, x) + 6.44, -s))
     }
     const b = {}
     for (const [name, args] of Object.entries(this.types)) b[name] = new Batch(...args)
     const shadows = (group.shadows = [])
-    if (lit) winter(start, r, b)
+    for (const station of lamps) winter(station - 21, r, b)
     if (r.id !== 2 && i % 7 === 2) roadside(start, r, b, solid, shadows)
-    if (r.id === 0) winter(start + 24, r, b)
+
     if (r.id === 3)
       for (let s = start; s < start + 48; s += 0.42) solid(r.x(s) - r.width - 0.31, s, 0.065, 'rail')
     if (r.id === 3) coastal(start, r, b)
@@ -86,6 +97,11 @@ export class World {
           const tall = j % 5 === 0 ? h * 0.46 : h
           tree.add(x, y, -s, h, tall, h, 0x221b36, rand() * 6.28, 0, (shade - 0.81) * 0.44)
           shadows.push([x, s, tall, 0.8])
+          continue
+        }
+        if (r.id === 0 && d < 13 && j % 6 === 2) {
+          b.broken.add(x, y, -s, h * 1.08, h * 0.76, h * 1.08, 0xd6d3ca, rand() * 6, 0, (shade - 0.78) * 0.38)
+          shadows.push([x, s, h * 0.76, 0.51])
           continue
         }
         if (d < 12 && r.id !== 3) {
@@ -122,12 +138,17 @@ export class World {
         const x = r.x(s) + side * (r.width + 1.23 + rand() ** 2 * 9)
         const k = 0.3 + rand() ** 2 * (r.id === 3 ? 1.6 : r.id === 1 ? 1.35 : 2.6)
         if (k > 1 && r.id !== 0) solid(x, s, 0.41 * k, 'rock')
+        // Snowbanks use the continuous terrain profile instead of faceted boulders.
+        if (r.id === 0) {
+          rand()
+          continue
+        }
         b.rock.add(
           x,
-          r.y(s, x) - (r.id === 0 ? 0.33 : 0.21),
+          r.y(s, x) - 0.21,
           -s,
           k,
-          k * (r.id === 0 ? 0.37 : 0.91),
+          k * (r.id === 4 ? 0.68 : 0.91),
           k * 1.06,
           [0xdce9f7, 0x231e21, 0x69612d, 0x796142, 0x405230][r.id],
           rand() * 3,
@@ -138,23 +159,23 @@ export class World {
         for (let j = 0; j < (r.id === 4 ? 81 : 17); j++) {
           const s = start + 48 * seed(),
             x = r.x(s) + side * (r.width + 1.13 + seed() ** 2 * 7)
-          const h = (r.id === 4 ? 0.6 : 1.05) + seed() ** 2 * 3.42
-          const y = r.y(s, x) + h * 0.41
+          const h = r.id === 4 ? 0.63 + seed() ** 2 * 3.8 : 1.05 + seed() ** 2 * 3.42
+          const y = r.y(s, x) + h * (r.id === 4 ? 0.36 : 0.41)
           if (r.id === 4)
             b.canopy.add(
               x,
               y,
               -s,
-              h * (0.68 + seed() * 0.46),
+              h * (0.54 + seed() * 0.33),
               h,
               1,
-              new T.Color(0.47 + seed() * 0.48, 1, j % 4 ? 0.8 : 0.31),
+              new T.Color(0.26 + seed() * 0.54, 1, j % 4 ? 0.8 : 0.31),
               seed() < 0.5 ? 0 : Math.PI,
             )
           else b.tree.add(x, y, -s, h * 0.58, h, 1, 0xcbdaee, seed() < 0.5 ? 0 : Math.PI)
         }
       }
-      if (r.id >= 1) {
+      if (r.id >= 1 && r.id !== 4) {
         const rng = random((i * 33 + side) * 735859),
           autumn = r.id === 2
         for (let j = 0; j < (autumn ? 114 : r.id === 1 ? 62 : side > 0 ? 34 : 5); j++) {
@@ -206,13 +227,37 @@ export class World {
     this.scene.add(group)
     this.parts.set(i, group)
   }
+  silhouette(id) {
+    if (this.silhouettes.has(id)) return this.silhouettes.get(id)
+    const material = this.types[id === 4 ? 'canopy' : 'tree'][1]
+    const atlas = material.uniforms[id === 4 ? 'plants' : 'atlas'].value.image
+    if (!atlas?.width) return
+    const [x, w] = [
+      [5, 402],
+      [421, 294],
+      [722, 454],
+      [1178, 354],
+      [1, 440],
+    ][id]
+    const mask = document.createElement('canvas')
+    mask.width = 94
+    mask.height = 188
+    const ctx = mask.getContext('2d')
+    ctx.drawImage(atlas, x, 0, w, atlas.height, 0, 0, 94, 188)
+    ctx.globalCompositeOperation = 'source-in'
+    ctx.fillStyle = '#121a28b4'
+    ctx.fillRect(0, 0, 94, 188)
+    this.silhouettes.set(id, mask)
+    return mask
+  }
   shadows(car) {
     const { ctx: c, u } = this,
       sun = u.sun.value
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.fillStyle = 'white'
     c.fillRect(0, 0, 768, 768)
-    this.shadowFrom = car.s
+    const silhouette = u.quality.value > 1 ? this.silhouette(car.road.id) : null
+    this.shadowFrom = silhouette || u.quality.value < 2 ? car.s : Infinity
     u.shadowAt.value.set(car.x, car.s + 25)
     c.scale(4.8, 4.8)
     c.translate(80 - car.x, 55 - car.s)
@@ -229,6 +274,12 @@ export class World {
         c.translate(x, s)
         c.rotate(Math.atan2(sy, sx))
         const len = h * Math.hypot(sx, sy)
+        if (silhouette && w > 1.5 && h > 6) {
+          c.rotate(Math.PI * 0.5)
+          c.drawImage(silhouette, -w * 0.54, -len, w * 1.08, len)
+          c.restore()
+          continue
+        }
         c.fillStyle = '#10172782'
         c.beginPath()
         c.ellipse(len * 0.59, 0, len * 0.41, w * 0.34, 0, 0, Math.PI * 2)
@@ -241,12 +292,25 @@ export class World {
     u.shadowTex.value.needsUpdate = true
   }
   update(car, quality) {
+    this.maps.use(car.road.id)
     const n = Math.floor(car.s / span)
     const range = [4, 6, 8, 9][quality]
     const ahead = Math.cos(car.yaw) < -0.3 ? 4 : range
     const behind = Math.cos(car.yaw) < 0.3 ? range : 4
     for (const i of this.parts.keys()) if (i < n - behind || i > n + ahead) this.remove(i)
     for (let i = n - behind; i <= n + ahead; i++) if (!this.parts.has(i)) this.generate(i, car.road)
+    const lamps = this.u.street.value
+    let count = 0,
+      warmth = 0
+    for (let k = n - 2; k <= n + 2; k++)
+      for (const lamp of this.parts.get(k).sources) {
+        const delta = lamp.z + car.s
+        if (Math.abs(delta) > 66 || count >= lamps.length) continue
+        lamps[count++].copy(lamp)
+        warmth += Math.exp(-0.019 * (delta * delta + (lamp.x - car.x) ** 2))
+      }
+    while (count < lamps.length) lamps[count++].set(0, -1000, 0)
+    this.u.lampWarmth.value = warmth
     if (Math.abs(car.s - this.shadowFrom) > 28 || Math.abs(car.x - this.u.shadowAt.value.x) > 54)
       this.shadows(car)
     const x = Math.floor(384 + 4.8 * (car.x - this.u.shadowAt.value.x))

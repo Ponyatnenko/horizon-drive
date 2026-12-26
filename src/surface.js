@@ -4,6 +4,7 @@ import { common } from './light.js'
 export function terrain(road, from, len) {
   const pos = [],
     uv = [],
+    states = [],
     faces = [],
     w = road.width
   const side = [1, 1.3, 1.7, 2.4, 3.3, 4.6, 6, 8, 11, 15, 20, 28, 40, 58, 87, 135].map((x) => w + x - 0.94)
@@ -20,12 +21,14 @@ export function terrain(road, from, len) {
         j = pos.length / 3
       pos.push(x, road.y(s, x), -s)
       uv.push(o, s)
+      states.push(road.water(s, o), road.ice(s, o), road.defect(s, o))
       if (i && o !== offsets[0]) faces.push(j - count - 1, j - count, j, j - count - 1, j, j - 1)
     }
   }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.setAttribute('surfaceState', new T.Float32BufferAttribute(states, 3))
   geo.setIndex(faces)
   geo.computeVertexNormals()
   // Use the same centered derivatives on either side of a chunk boundary.
@@ -75,12 +78,28 @@ export function groundMaterial(u) {
   return new T.ShaderMaterial({
     uniforms: { ...u, grains: { value: grains() } },
     side: T.DoubleSide,
-    vertexShader: `varying vec3 p,N;varying vec2 coord;
-    void main(){p=position;N=normal;coord=uv; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    vertexShader: `attribute vec3 surfaceState;varying vec3 state; varying vec3 p,N;varying vec2 coord;
+    void main(){state=surfaceState;p=position;N=normal;coord=uv; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader:
       common +
       /*glsl*/ `
-    uniform sampler2D grains;varying vec3 p,N; varying vec2 coord;
+    varying vec3 p,N; uniform sampler2D grains,albedoTex,normalTex,armTex,vergeColor,vergeNormal,vergeArm;
+    uniform float ready; varying vec3 state;
+    vec3 dielectric(vec3 albedo,vec3 normal,vec3 V,float micro,float occlusion,float shade){
+      vec3 H=normalize(V+sun);
+      float nv=max(.025,dot(normal,V)),nl=sat(dot(normal,sun)),nh=sat(dot(normal,H));
+      float a2=pow(micro,4.);
+      float D=a2/(3.14159*pow(nh*nh*(a2-1.)+1.,2.)+.0001);
+      float k=pow(micro+1.,2.)*.125;
+      float G=nv/(nv*(1.-k)+k)*nl/(nl*(1.-k)+k);
+      float F=.038+.962*pow(1.-sat(dot(H,V)),5.);
+      float spec=min(.84,D*F*G/max(.02,4.*nv));
+      vec3 skyLight=ambient*ambient*(.32+.38*shade)*occlusion;
+      vec3 key=sunlight*sunlight*shade*(tod==2.?.07:tod==1.?.76:1.);
+      vec3 local=illuminate(p);
+      return albedo*(skyLight+key*(nl+.09)+local*(.55+local)) + key*spec;
+    }
+    varying vec2 coord;
     void main(){
       vec2 q=coord;
       float grain=n(q*48.);
@@ -94,8 +113,8 @@ export function groundMaterial(u) {
       float streak=fb(vec2(q.x*9.,q.y*.63));
       float tracks=1.-smoothstep(.06,.33,rut+.1*streak);
       float roadNoise=(grain-.5)*.18+(rough-.5)*.28+(dirt-.5)*.22;
-      float wet=region==4.?sat((sin(.43*q.y+1.6*q.x)+cos(.23*q.y-2.1*q.x)-1.12)*1.6):0.;
-      float ice=region==0.?sat((sin(q.y*.096)-.72)*4.):0.;
+      float wet=smoothstep(.09,.75,state.x);
+      float ice=state.y;
       vec3 color;
       vec3 viewDir=normalize(p-cameraPosition);
       if(region==0.){
@@ -134,6 +153,40 @@ export function groundMaterial(u) {
       vec3 light=ambient*(.5+.34*sh+.22*dot(norm,sun)) + illuminate(p);
       if(tod!=2.)light+=sunlight*sh*.15*(1.+dot(norm,sun));
       vec3 c=color*light;
+      if(ready>0. && quality>0.){
+        vec2 st=p.xz*vec2(.29,-.29)+.078*vec2(dirt,rough*.18);
+        vec2 alt=mat2(.73,.68,-.68,.73)*st*.52;
+        vec3 albedo=texture2D(albedoTex,st).rgb;
+        vec3 detail=texture2D(normalTex,st).rgb*2.-1.;
+        vec2 arm=texture2D(armTex,st).rg;
+        if(quality>1.){
+          float mask=smoothstep(.24,.76,dirt)*.69;
+          albedo=mix(albedo,texture2D(albedoTex,alt).rgb,mask);
+          vec2 tilted=texture2D(normalTex,alt).rg*2.-1.;
+          detail.xy=mix(detail.xy,mat2(.73,-.68,.68,.73)*tilted,mask);
+          arm=mix(arm,texture2D(armTex,alt).rg,mask);
+        }
+        float margin=smoothstep(-.84,.17,edge+.36*(rough-.5));
+        float snow=region==0.?max(margin,state.z):0.;
+        if(region==0.){
+          vec2 bankUV=st+vec2(p.y*.14,p.y*.04);
+          albedo=mix(albedo*4.7,texture2D(vergeColor,bankUV).rgb*2.1,snow);
+          detail=mix(detail,texture2D(vergeNormal,bankUV).rgb*2.-vec3(1.15,1.15,1.),snow);
+          arm=mix(arm,texture2D(vergeArm,bankUV).rg,snow);
+        }
+        float strength=(region==0.?.64:region==4.?.39:.55)*(1.-wet*.95);
+        norm=normalize(norm+strength*vec3(detail.x,0.,-detail.y));
+        float micro=clamp(arm.g-.36*tracks-.32*ice-.6*wet,.11,.96);
+        vec3 paint=max(color,vec3(.01));
+        float road=region==1.||region==3.?1.-margin:1.;
+        float markings=(region==1.||region==3.)?smoothstep(.46,.75,paint.r):0.;
+        float tint=region==0.?.47:region==4.?.52:.65;
+        vec3 diffuse=mix(paint*paint,albedo,tint*road*(1.-markings));
+        diffuse*=1.-tracks*.14-wet*.35;
+        vec3 physical=dielectric(diffuse,norm,-viewDir,micro,mix(1.,arm.r,.67),sh);
+        c=mix(c,sqrt(max(physical,vec3(0.))),ready*(quality==1.?.49:.83));
+        c*=1.-.19*state.z*float(region!=0.);
+      }
       float glare=pow(max(0.,dot(reflect(viewDir,norm),sun)),22.);
       c+=sunlight*glare*sh*(grain*.06+.05+tracks*.12)*(tod==2.?.14:1.);
       if(region==0.)c+=(max(0.,grain-.9)+max(0.,tex.a-.964)*4.*glare)*light;

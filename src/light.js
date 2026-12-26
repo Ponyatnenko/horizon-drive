@@ -29,7 +29,8 @@ export function light() {
     noiseTex: noise,
     grade: 0,
     quality: 1,
-    lamp: new T.Vector3(),
+    street: Array.from({ length: 5 }, () => new T.Vector3(0, -1000, 0)),
+    lampWarmth: 0,
     sun: new T.Vector3(),
     eye: new T.Vector3(),
     facing: new T.Vector2(),
@@ -67,7 +68,7 @@ export const common = /*glsl*/ `
   uniform vec3 zenith,mist,ambient,sunlight,sun,eye;
   uniform vec2 facing,shadowAt;
   uniform sampler2D noiseTex,shadowTex;
-  uniform vec3 lamp; uniform float grade,quality;uniform float region,tod,density,clockT,beams,halfWidth;
+  uniform vec3 street[5]; uniform float grade,quality;uniform float region,tod,density,clockT,beams,halfWidth;
   float sat(float x){return clamp(x,0.,1.);}
   float n(vec2 p){return texture2D(noiseTex,(p+.5)/256.).r;}
   float fb(vec2 p){return .48*n(p)+.275*n(2.07*p)+.15*n(4.21*p)+.095*n(8.7*p);}
@@ -85,17 +86,21 @@ export const common = /*glsl*/ `
     vec3 dp=p-eye;
     float along=dot(dp.xz,facing);
     float side=abs(dot(dp.xz,vec2(facing.y,-facing.x)));
-    float spread=.45+max(along,0.)*.226;
+    float high=step(1.5,beams);
+    float spread=.45+max(along,0.)*mix(.226,.178,high);
     vec2 lobes=(vec2(side)+vec2(-.69,.69))/spread;
     float dist=length(dp);
     float cut=smoothstep(-.38,.19,-dp.y-.53+grade*along+.009*along);
-    float head=beams*cut*smoothstep(.5,3.,along)*dot(exp(-lobes*lobes),vec2(.59))*exp(-.037*dist);
+    cut=mix(cut,smoothstep(-.8,.47,-dp.y+.28+grade*along+.058*along),high);
+    float head=min(1.,beams)*cut*smoothstep(.5,3.,along)*dot(exp(-lobes*lobes),vec2(.59+.1*high))*exp(-mix(.037,.019,high)*dist);
     vec3 glow=head*vec3(1.,.92,.74)*(tod==0.?.32:tod==1.?.66:1.24);
-    if(region!=2. && tod!=0.){
-      float z=mod(-p.z-21.+12.,24.)-12.;
-      float x=p.x-(20.*cos((p.z+z)*.019)+6.5*cos((p.z+z)*.036)-32.*sin((p.z+z)*.008)-2.4*sin((p.z+z)*.053));
-      float d2=region==0.?z*z+(x-4.)*(x-4.):dot(p.xz-lamp.xz,p.xz-lamp.xz);
-      glow+=vec3(.57,.307,.121)*exp(-.021*d2);
+    if(tod!=0.){
+      for(int j=0;j<5;j++){
+        vec3 toLamp=street[j]-p;
+        float d2=dot(toLamp,toLamp);
+        float spot=smoothstep(-.23,.87,toLamp.y*inversesqrt(.1+d2));
+        glow+=vec3(.82,.44,.19)*(.27+.73*spot)*exp(-.011*d2);
+      }
     }
     if(region==1.)glow+=vec3(.49,.12,.021)*smoothstep(.27,.85,n(p.xz*.09+clockT*.026));
     return glow;
@@ -122,6 +127,21 @@ export const common = /*glsl*/ `
       float band=exp(-abs(dp.y-1.5)*.27);
       fog+=vec3(.47,.25,.125)*band;
       f*=1.22+band*.43;
+    }
+    if(quality>1. && tod!=0. && region!=2.){
+      // Integrate a Gaussian halo only along the visible part of each view ray.
+      for(int i=0;i<5;i++){
+        vec3 rel=street[i]-cameraPosition;
+        float along=clamp(dot(dir,rel),0.,d);
+        vec3 nearPoint=rel-dir*along;
+        float dist2=dot(nearPoint,nearPoint);
+        c+=vec3(.176,.079,.026)*exp(-.106*dist2)*smoothstep(.5,6.,along);
+      }
+      if(beams>0.){
+        float align=max(0.,dot(dir.xz,facing));
+        float mistBeam=exp(-abs(dir.y-grade+.024)*11.)*pow(align,18.);
+        c+=vec3(.96,.85,.61)*mistBeam*min(.08,d*.0016)*beams;
+      }
     }
     float veil=1.-exp(-f*(.26+f*.55));
     return mix(c,fog,max(veil,smoothstep(155.,255.,d)));

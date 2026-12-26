@@ -36,17 +36,42 @@ export class Road {
     Object.assign(this, { grip, width, rough, scale })
     this.obstacles = new Map()
   }
+  defect(s, o) {
+    if (this.id === 0)
+      return (
+        clamp((abs(s) - 10) * 0.33) *
+        clamp((sin(s * 0.039 + sin(s * 0.097) + o * 0.22) + 0.32 * cos(s * 0.27 - o * 0.5) - 1.02) * 3)
+      )
+    const k = Math.floor((s + 10) / 20)
+    const phase = sin(k * 57.74 + this.id * 83.9)
+    const dz = (s - k * 20 - phase * 5) / (1.03 + 0.64 * cos(k * 13))
+    const dx = (o - 2.55 * sin(k * 3.54 + this.id) - 0.18 * dz) / (0.61 + 0.24 * phase)
+    return clamp(1 - dz * dz - dx * dx) * (0.58 + 0.4 * sin(k * 17.13))
+  }
+  ice(s, o) {
+    return this.id === 0
+      ? clamp((abs(s) - 10) * 0.33) *
+          clamp((sin(s * 0.096 + sin(0.27 * s) * 0.28) - 0.72 + 0.16 * cos(1.7 * o + s * 0.7)) * 4)
+      : 0
+  }
   water(s, o) {
-    return this.id === 4 ? clamp((sin(0.43 * s + 1.6 * o) + cos(0.23 * s - 2.1 * o) - 1.12) * 1.6) : 0
+    const pool = clamp(
+      (sin(0.43 * s + 1.6 * o + 0.57 * sin(s * 0.15)) + cos(0.23 * s - 2.1 * o) - 1.12) * 1.6,
+    )
+    if (this.id === 4) return Math.max(pool, this.defect(s, o))
+    if (this.id === 1 || this.id === 2) return this.defect(s, o) * 0.76
+    return 0
   }
   contact(s, x, w) {
     const o = x - this.x(s),
       edge = abs(o) - this.width
     const loose = clamp((edge + 0.36) * 1.25)
-    const ice = this.id === 0 ? clamp((sin(s * 0.096) - 0.72) * 4) * (1 - loose) : 0
+    const ice = this.ice(s, o) * (1 - loose)
     const water = this.water(s, o)
     const depth =
-      this.id === 0 ? clamp((edge + 0.17) * 0.86) * (0.8 + 0.18 * sin(s * 0.2)) : loose * 0.21 + water * 0.14
+      this.id === 0
+        ? Math.max(this.defect(s, o) * 0.12, clamp((edge + 0.17) * 0.86) * (0.8 + 0.18 * sin(s * 0.2)))
+        : loose * 0.21 + water * 0.14
     w.height = this.y(s, x)
     w.material = ['snow', 'asphalt', 'dirt', 'asphalt', 'mud'][this.id]
     if (ice > 0.5) w.material = 'ice'
@@ -86,9 +111,8 @@ export class Road {
       const rut = abs(abs(abs(o + 0.12 * sin(s * 0.19)) - this.width * 0.47) - 0.78)
       const groove =
         Math.exp(-rut * rut * 18) * (this.id === 0 ? 0.023 : this.id === 2 || this.id === 4 ? 0.043 : 0)
-      const drift = this.id === 0 ? 0.072 * clamp(10 * (sin(s * 0.039) - 0.9)) : 0
-      const pothole =
-        this.id === 1 || this.id === 3 ? 0.046 * clamp((sin(0.27 * s + o) + cos(1.7 * o) - 1.74) * 4) : 0
+      const drift = this.id === 0 ? 0.089 * this.defect(s, o) : 0
+      const pothole = this.id === 0 ? 0 : this.defect(s, o) * (this.id === 3 ? 0.021 : 0.051)
       return (
         h +
         clamp((this.width - d) * 2) *

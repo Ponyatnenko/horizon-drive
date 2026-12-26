@@ -1,3 +1,4 @@
+import { tile } from './materials.js'
 import { snagGeometry } from './snags.js'
 import { artwork } from './art.js'
 import * as T from 'three'
@@ -49,7 +50,17 @@ export function objects(u) {
       vec3 c=base*(k*ambient+illuminate(p)+.25*sunlight*max(dot(N,sun),0.));
       vec2 stone=vec2(p.x+p.y*.57,p.z-p.y*.91);
       c*=.66+.51*fb(stone*3.)+.19*n(stone*67.);
+      if(region==4. && base.g>base.r){
+        float moss=smoothstep(.31,.69,.42*N.y+.86*fb(stone*2.4)+.15*n(stone*59.));
+        vec3 tint=mix(vec3(.12,.102,.077),vec3(.19,.245,.086),moss);
+        c=tint*(k*ambient+illuminate(p)+.12*sunlight*max(dot(N,sun),0.));
+        c*=.22+.69*fb(stone*9.)+.61*n(stone*81.);
+      }
       if(region==0. && base.b>base.r && base.b>.8)c=mix(c,vec3(.87,.93,1.)*(ambient*.84+illuminate(p)+sunlight*.12),.62);
+      if(region==0. && base.r>.82&&base.b<.82){
+        float dash=fb(vec2(p.x+p.z,p.y*41.));
+        c*=mix(.24,1.07,smoothstep(.28,.46,dash));
+      }
       if(region==1. && base.b>base.r*1.35){
         vec2 bark=vec2((p.x+p.z)*28.,p.y*2.);
         float grooves=fb(bark)+.32*n(bark*4.);
@@ -64,15 +75,46 @@ export function objects(u) {
   const billboard = /*glsl*/ `
     varying vec3 p,base;
     varying vec2 st;
+    uniform float clockT;
     void main(){
       vec3 center=instanceMatrix[3].xyz;
       vec2 delta=cameraPosition.xz-center.xz;
       vec3 side=normalize(vec3(delta.y,0.,-delta.x));
       p=center+side*position.x*abs(instanceMatrix[0].x)+vec3(0.,position.y*instanceMatrix[1].y,0.);
+      float phase=dot(center.xz,vec2(.49,.23));
+      float wind=sin(clockT*.65+phase)+.35*sin(clockT*1.92+phase);
+      p.x+=wind*uv.y*uv.y*min(.089,.009*instanceMatrix[1].y)*step(.15,instanceColor.b);
       base=instanceColor;
       st=vec2(instanceMatrix[0].x<0.?1.-uv.x:uv.x,uv.y);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`
+  const bark = new T.ShaderMaterial({
+    uniforms: {
+      ...u,
+      wood: { value: tile('pine_bark-Diffuse', true) },
+      bump: { value: tile('pine_bark-nor_gl') },
+      arm: { value: tile('pine_bark-arm') },
+    },
+    vertexShader: `varying vec3 p,N; varying vec2 st;
+    void main(){
+      p=(instanceMatrix*vec4(position,1.)).xyz;
+      N=normalize(mat3(instanceMatrix)*normal);
+      st=vec2(uv.x,p.y*.79);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+    }`,
+    fragmentShader:
+      common +
+      `
+    uniform sampler2D wood,bump,arm;varying vec3 p,N;varying vec2 st;
+    void main(){
+      vec2 rg=texture2D(bump,st).rg-.5;
+      vec3 normal=normalize(N+rg.x*vec3(N.z,0.,-N.x)+vec3(0.,rg.y,0.));
+      vec2 mat=texture2D(arm,st).rg;
+      vec3 tint=region==2.?vec3(1.8,2.,2.2):region==1.?vec3(.27,.22,.2):vec3(.86);
+      vec3 c=sqrt(texture2D(wood,st).rgb*mat.r)*tint;
+      c*=ambient*.62+illuminate(p)+sunlight*max(dot(normal,sun),0.)*(1.-mat.g*.53);
+      gl_FragColor=vec4(haze(c,p),1.);
+    }`,
+  })
   const post = new T.ShaderMaterial({
     uniforms: u,
     vertexShader: `
@@ -93,7 +135,7 @@ export function objects(u) {
         float refl=(1.-smoothstep(.031,.05+aa,abs(st.y-.91)))*(1.-smoothstep(.29,.42,abs(st.x-.5)));
         vec3 lampLight=illuminate(p);
         vec3 c=mix(vec3(.81),vec3(.092),band)*(ambient+lampLight);
-        c=mix(c,base*(ambient*.81+lampLight*3.+.23),refl);
+        c=mix(c,base*(ambient*.81+lampLight*(1.+3.*pow(abs(dot(facing,normalize(p.xz-eye.xz))),12.))+.16),refl);
         gl_FragColor=vec4(haze(c,p),1.);
       }`,
   })
@@ -109,12 +151,20 @@ export function objects(u) {
       float kind=floor(base.b*3.99);
       vec2 uv=vec2((kind+.007+st.x*.986)*.25,st.y);
       vec4 tex=texture2D(plants,uv);
-      float fade=smoothstep(0.,.036,min(st.x,1.-st.x));
-      if(tex.a*fade<.43)discard;
+      // Break the straight edges of atlas tiles along the tips of the fronds.
+      float tip=min(st.x,1.-st.x);
+      float edge=.009+.025*sin(st.y*47.+kind)+.012*sin(st.y*166.);
+      float fade=smoothstep(edge,edge+.048,tip)*smoothstep(.01,.13,st.y);
+      if(kind>1.5) {
+        fade*=smoothstep(.0,.026,1.-st.y);
+        fade*=smoothstep(.03,.12,tip+.19*st.y);
+      }
+      if(tex.a*fade<.58)discard;
       vec3 sky=ambient*(.48+.62*st.y);
       float shafts=shadow(p)*.55+.45;
       vec3 key=(tod==2.?.04:.61)*sunlight*shafts*(.22+st.y);
-      vec3 c=tex.rgb*vec3(.75,1.,.88)*(sky+key+illuminate(p))*base.r;
+      float occlusion=mix(.34,1.,smoothstep(.18,.6,st.y));
+      vec3 c=tex.rgb*vec3(.81,.95,.79)*(sky+key+illuminate(p))*base.r*occlusion;
       gl_FragColor=vec4(haze(c,p),1.);
     }`,
   })
@@ -129,7 +179,7 @@ export function objects(u) {
     varying vec2 st;
     void main(){
       vec2 range=region==0.?vec2(5.,407.):region==1.?vec2(421.,715.):region==2.?vec2(722.,1176.):vec2(1178.,1532.);
-      if(region==4.&&base.b>.56)range=vec2(722.,1176.);
+
       bool evergreen=region==1. && base.b<.4;
       if(evergreen)range=vec2(5.,407.);
       vec4 pix=texture2D(atlas,vec2(mix(range.x,range.y,st.x)/1536.,st.y));
@@ -198,7 +248,19 @@ export function objects(u) {
     const k = 1 + 0.14 * Math.cos(x * 13 + z * 6) + 0.085 * Math.sin(16 * y - z * 11)
     points.setXYZ(i, x * k, y * k, z * k)
   }
-  rock.computeVertexNormals()
+  // Sample the radial deformation gradient so duplicated vertices agree at each face.
+  const normal = rock.attributes.normal
+  const v = new T.Vector3()
+  const grad = new T.Vector3()
+  for (let i = 0; i < points.count; i++) {
+    v.fromBufferAttribute(points, i).normalize()
+    const a = 0.14 * Math.sin(v.x * 6.5 + v.z * 3)
+    const b = 0.085 * Math.cos(v.y * 8 - v.z * 5.5)
+    grad.set(-6.5 * a, 8 * b, -3 * a - 5.5 * b)
+    grad.addScaledVector(v, -v.dot(grad))
+    v.addScaledVector(grad, -0.53).normalize()
+    normal.setXYZ(i, v.x, v.y, v.z)
+  }
   return {
     snag: [snagGeometry(521), solid],
     broken: [snagGeometry(4534), solid],
@@ -207,7 +269,7 @@ export function objects(u) {
     box: [box, solid],
     tree: [plane, tree],
     canopy: [plane, canopy],
-    trunk: [new T.CylinderGeometry(0.21, 0.5, 1, 9), solid],
+    trunk: [new T.CylinderGeometry(0.21, 0.5, 1, 9), bark],
     rock: [rock, solid],
     glow: [plane, glow],
   }

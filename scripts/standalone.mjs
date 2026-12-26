@@ -23,6 +23,9 @@ const html = output
     () => '<script type="module">' + entry.code.replace(/<\/script/gi, '<\\/script') + '</script></body>',
   )
 if (/(?:src|href)="\.\/assets\//.test(html)) throw Error('External asset in standalone page')
-const licenses = await readFile('public/THIRD_PARTY_LICENSES.txt', 'utf8')
+const licenses =
+  (await readFile('public/THIRD_PARTY_LICENSES.txt', 'utf8')) +
+  '\n' +
+  (await readFile('ASSET_LICENSES.md', 'utf8'))
 await writeFile('Горизонт.html', html + '\n<!--\n' + licenses + '\n-->')
 console.log('Горизонт.html — ' + (Buffer.byteLength(html) / 1e6).toFixed(2) + ' MB')
